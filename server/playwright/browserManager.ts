@@ -26,7 +26,7 @@ export class BrowserManager {
         chromiumSandbox: !packaged && process.env.PLAYWRIGHT_CHROMIUM_SANDBOX !== 'false',
         args: serverlessChromium ? [...serverlessChromium.args, '--disable-dev-shm-usage'] : ['--disable-dev-shm-usage']});
       try {
-        const context=await browser.newContext({viewport:{width:1280,height:800}});
+        const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1280,height:800}});
         this.context=context;this.page=await context.newPage();this.browser=browser;
         browser.on('disconnected',()=>{this.browser=null;this.context=null;this.page=null;});
       } catch(err){await browser.close();throw err;}
