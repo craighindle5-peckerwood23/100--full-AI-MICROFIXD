@@ -39,15 +39,16 @@ export async function runBrowserWorkflow(browser:BrowserManager,steps:BrowserAct
  let active='main';
  let revision=0;
  const observe=async():Promise<JSONObject>=>{
+  if(new URL(page.url()).origin!==origin)throw new Error('BROWSER_TAB_ORIGIN_DENIED');
   const snapshot=await page.locator('body').ariaSnapshot({timeout:5000});
   const chars=Array.from(snapshot);
   return {protocol:'microfixd.browser.semantic.v1',revision:++revision,active_tab:active,
    tabs:[...tabs].map(([id,p])=>({id,url:p.url(),closed:p.isClosed()})),
    url:page.url(),title:await page.title(),snapshot:chars.slice(0,16000).join(''),
-   truncated:chars.length>16000,authority:'untrusted_page_content'};
+   total_characters:chars.length,truncated:chars.length>16000,authority:'untrusted_page_content',session:'same_context_for_this_workflow_only'};
  };
  let timedOut=false;
- const timer=setTimeout(()=>{timedOut=true;void browser.stop();},60000);
+ const timer=setTimeout(()=>{timedOut=true;void browser.stop().catch(()=>{});},60000);
  try{
   for(const [index,step] of steps.entries()){
    if(timedOut)throw new Error('BROWSER_WORKFLOW_TIMEOUT');
