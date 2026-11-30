@@ -167,11 +167,10 @@ export function startPlannerWorker():()=>void {
       console.error('[planner] work deferred',error instanceof Error?error.message:'storage error');
     }
    }
-   plannerWorkerTickCompleted();
   }catch(error){
    plannerWorkerError(error);
    console.error('[planner] durable storage unavailable');
-  }finally{busy=false;}
+  }finally{plannerWorkerTickCompleted();busy=false;}
  };
  const timer=setInterval(()=>{void tick();},5000);void tick();
  return ()=>{stopped=true;clearInterval(timer);plannerWorkerStopped();};
