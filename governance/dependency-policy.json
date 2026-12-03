@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "lockfileFormat": "npm-v2-or-v3",
+  "tiers": {
+    "PATCH": {
+      "cleanInstall": true,
+      "compile": true,
+      "contractTests": true,
+      "affectedCapabilityTests": true,
+      "executionSpine": "when-affected",
+      "autoMerge": "eligible-only-after-required-checks"
+    },
+    "MINOR": {
+      "cleanInstall": true,
+      "compile": true,
+      "contractTests": true,
+      "affectedCapabilityTests": true,
+      "executionSpine": "when-affected",
+      "migrationReview": "when-compatibility-risk-exists",
+      "autoMerge": "prohibited"
+    },
+    "MAJOR": {
+      "cleanInstall": true,
+      "compile": true,
+      "contractTests": true,
+      "affectedCapabilityTests": true,
+      "executionSpine": "required",
+      "isolatedMigration": true,
+      "migrationAudit": true,
+      "humanApproval": true,
+      "autoMerge": "prohibited"
+    }
+  },
+  "securityUpdates": "expedited-validation-no-bypass",
+  "migrationDirectory": "governance/dependency-migrations/",
+  "migrationAdditionalPaths": [
+    "PLANS.md"
+  ],
+  "protectedManifest": "governance/boundaries.json"
+}

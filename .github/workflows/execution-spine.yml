@@ -16,6 +16,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci --include=dev
+      - name: Install locked cognitive shell dependencies
+        run: npm ci --prefix cognitive-shell --include=dev
       - name: Engineering state and patch regression
         run: npm run test:engineering
       - name: Governed adapter regression

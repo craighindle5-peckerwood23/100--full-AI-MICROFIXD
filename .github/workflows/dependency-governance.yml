@@ -1,0 +1,36 @@
+name: Dependency governance
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, auto_merge_enabled]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Negative governance tests
+        run: node --test tests/dependency-governance.test.mjs
+      - name: Classify changes and require migration evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          base="${PR_BASE:-${PUSH_BASE:-}}"
+          if [[ -z "$base" || "$base" == "0000000000000000000000000000000000000000" ]]; then
+            base="$(git merge-base HEAD origin/main)"
+          fi
+          node scripts/check-dependency-governance.mjs "$base" "$head"

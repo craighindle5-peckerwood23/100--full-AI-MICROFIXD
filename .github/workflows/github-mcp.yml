@@ -5,11 +5,19 @@ on:
       - 'integrations/github-mcp/**'
       - '.github/workflows/github-mcp.yml'
       - 'tsconfig.json'
+      - 'package*.json'
+      - 'cognitive-shell/package*.json'
+      - 'governance/dependency-policy.json'
+      - 'scripts/check-dependency-governance.mjs'
   push:
     paths:
       - 'integrations/github-mcp/**'
       - '.github/workflows/github-mcp.yml'
       - 'tsconfig.json'
+      - 'package*.json'
+      - 'cognitive-shell/package*.json'
+      - 'governance/dependency-policy.json'
+      - 'scripts/check-dependency-governance.mjs'
 permissions:
   contents: read
 jobs:
