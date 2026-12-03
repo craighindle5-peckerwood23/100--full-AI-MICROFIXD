@@ -16,7 +16,7 @@ export function parseBrowserWorkflow(text:unknown,mode:unknown='dom'):BrowserAct
     if(typeof step.tab!=='string'||!/^[a-zA-Z0-9_-]{1,32}$/.test(step.tab))throw new Error('INVALID_BROWSER_TAB');
     if(step.action==='open_tab'){
      if(typeof step.url!=='string'||step.url.length>2000)throw new Error('INVALID_BROWSER_URL');
-     const u=new URL(step.url);if(u.protocol!=='https:'||u.username||u.password)throw new Error('INVALID_BROWSER_URL');
+     const u=URL.parse(step.url);if(!u||u.protocol!=='https:'||u.username||u.password)throw new Error('INVALID_BROWSER_URL');
     }else if(step.url!==undefined)throw new Error('INVALID_BROWSER_ACTION');
    }
    continue;
@@ -57,8 +57,15 @@ export async function runBrowserWorkflow(browser:BrowserManager,steps:BrowserAct
     if(new URL(step.url!).origin!==origin)throw new Error('BROWSER_TAB_ORIGIN_DENIED');
     const newPage=await page.context().newPage();
     // Existing context-level origin policy applies to every tab.
-    await newPage.goto(step.url!,{waitUntil:'domcontentloaded',timeout:15000});
-    if(new URL(newPage.url()).origin!==origin)throw new Error('BROWSER_TAB_ORIGIN_DENIED');
+    try {
+     const response=await newPage.goto(step.url!,{waitUntil:'domcontentloaded',timeout:15000});
+     if(new URL(newPage.url()).origin!==origin)throw new Error('BROWSER_TAB_ORIGIN_DENIED');
+     if(!response)throw new Error('BROWSER_TAB_NAVIGATION_UNVERIFIED');
+     if(response.status()>=400)throw new Error(`Navigation failed: HTTP ${response.status()}`);
+    } catch (error) {
+     await newPage.close().catch(()=>{});
+     throw error;
+    }
     tabs.set(step.tab!,newPage);page=newPage;active=step.tab!;
    }else if(step.action==='switch_tab'){
     const next=tabs.get(step.tab!);if(!next||next.isClosed())throw new Error('BROWSER_TAB_UNAVAILABLE');
