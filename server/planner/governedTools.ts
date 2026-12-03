@@ -111,7 +111,7 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
   try{
   if(BROWSER_TOOLS.has(name)){
    const browser=new BrowserManager();
-   try{const page=await browser.getPage();await page.route('**/*',route=>{let allowed=false;try{allowed=(context.constraints.browser_origins as string[]).includes(new URL(route.request().url()).origin);}catch{}return allowed?route.continue():route.abort();});const url=String((args as JSONObject).url??'');
+   try{const page=await browser.getPage();await page.context().route('**/*',route=>{let allowed=false;try{allowed=(context.constraints.browser_origins as string[]).includes(new URL(route.request().url()).origin);}catch{}return allowed?route.continue():route.abort();});const url=String((args as JSONObject).url??'');
     if(new URL(url).protocol!=='https:')throw new Error('HTTPS_REQUIRED');
     const navigation=name==='crawl_website'?null:await browser.navigate(url);
     if(name==='crawl_website'){
