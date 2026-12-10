@@ -35,3 +35,36 @@ test('real Chromium observes accessible controls and explicitly bounds Unicode o
  } finally {await browser.stop();if(previousEnvironment===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousEnvironment;}
  assert.equal(browser.isStarted(),false);
 });
+
+import {parseBrowserWorkflow,runBrowserWorkflow} from '../server/playwright/browserWorkflow';
+test('semantic browser workflow validates named tabs and rejects unsupported fields',()=>{
+ const steps=parseBrowserWorkflow(JSON.stringify([{action:'observe'},{action:'open_tab',tab:'research',url:'https://example.com/second'},{action:'switch_tab',tab:'main'}]));
+ assert.equal(steps.length,3);
+ assert.throws(()=>parseBrowserWorkflow(JSON.stringify([{action:'open_tab',tab:'bad tab',url:'https://example.com'}])));
+ assert.throws(()=>parseBrowserWorkflow(JSON.stringify([{action:'open_tab',tab:'x',url:'http://example.com'}])));
+ assert.throws(()=>parseBrowserWorkflow(JSON.stringify([{action:'observe',selector:'body'}])));
+ assert.throws(()=>parseBrowserWorkflow(JSON.stringify([{action:'open_tab',tab:'broken',url:'not a URL'}])),/INVALID_BROWSER_URL/);
+});
+test('real Chromium maintains named tabs and revisioned observations within an approved workflow',async()=>{
+ const previousEnvironment=process.env.NODE_ENV;
+ if(!process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH)process.env.NODE_ENV='production';
+ const browser=new BrowserManager();
+ try{
+  const page=await browser.getPage();
+  await page.context().route('https://example.com/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   return route.fulfill({status:path==='/missing'?404:200,contentType:'text/html',body:'<h1>'+path+'</h1>'});
+  });
+  await browser.navigate('https://example.com/first');
+  const result=await runBrowserWorkflow(browser,parseBrowserWorkflow(JSON.stringify([{action:'observe'},{action:'open_tab',tab:'research',url:'https://example.com/second'},{action:'switch_tab',tab:'main'}])));
+  const observation=result.observation as Record<string,unknown>;
+  assert.equal(observation.active_tab,'main');
+  assert.equal(observation.revision,4);
+  assert.match(String(observation.snapshot),/first/);
+  assert.equal((observation.tabs as unknown[]).length,2);
+  const pagesBeforeFailure=page.context().pages().length;
+  await assert.rejects(runBrowserWorkflow(browser,parseBrowserWorkflow(JSON.stringify([{action:'open_tab',tab:'missing',url:'https://example.com/missing'}]))),/Navigation failed: HTTP 404/);
+  assert.equal(page.context().pages().length,pagesBeforeFailure);
+  await assert.rejects(runBrowserWorkflow(browser,parseBrowserWorkflow(JSON.stringify([{action:'open_tab',tab:'outside',url:'https://other.example/'}]))),/BROWSER_TAB_ORIGIN_DENIED/);
+ }finally{await browser.stop();if(previousEnvironment===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousEnvironment;}
+});
