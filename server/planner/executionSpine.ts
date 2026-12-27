@@ -72,7 +72,7 @@ export interface MessageRepository {
 export interface Repositories extends MissionRepository, TaskRepository, SubtaskRepository, ArtifactRepository, MessageRepository {}
 export interface ExecutionResult { raw: JSONValue; normalized: JSONValue; evidence: JSONObject }
 export interface ExecutionContext {
-  tenant_id: string; mission_id: UUID; subtask_id: UUID; idempotency_key: string;
+  tenant_id: string; mission_id: UUID; task_id?: UUID; subtask_id: UUID; idempotency_key: string;
   constraints: JSONObject; tool_permissions: string[];
 }
 export interface PlannedTask {
@@ -224,7 +224,7 @@ export class PlannerService {
             return r.getMission(current.mission_id);
           }
           const context: ExecutionContext = { tenant_id: current.tenant_id, mission_id: current.mission_id,
-            subtask_id: sub.subtask_id, idempotency_key: `${current.tenant_id}:${sub.subtask_id}`,
+            task_id: task.task_id, subtask_id: sub.subtask_id, idempotency_key: `${current.tenant_id}:${sub.subtask_id}`,
             constraints: current.constraints, tool_permissions: task.tool_permissions };
           let completed = false;
           const recover=sub.tool_request?this.d.recoverTool:this.d.recoverAgent;

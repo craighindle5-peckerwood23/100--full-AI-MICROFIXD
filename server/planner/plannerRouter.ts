@@ -3,8 +3,9 @@ import {projectMission} from './missionProjection';
 import { Router } from 'express';
 import { randomUUID, createHash } from 'node:crypto';
 import { validatePlan, validateSchema, createPlannerRuntime, plannerClient } from './supabaseRuntime';
-import { getTool } from '../tools/toolRegistry';
-import { ENABLED_TOOLS, systemCapabilities } from './governedTools';
+import {verifySandboxResult} from './sandboxEvidence';
+import { getTool, SANDBOX_WRITE } from '../tools/toolRegistry';
+import { DEFAULT_TOOLS, ENABLED_TOOLS, systemCapabilities } from './governedTools';
 import {canonicalJSON} from './executionSpine';
 import type { Mission } from './executionSpine';
 import {evaluateMission} from './evaluationEngine';
@@ -40,7 +41,7 @@ export const submitMission:import('express').RequestHandler=async(req,res)=>{
   if(!tenant||!key||key.length>200||typeof req.body.objective!=='string'||!req.body.objective.trim()||req.body.objective.length>16000)return res.status(400).json({code:'INVALID_MISSION'});
   if(req.body.deadline_at!==undefined&&(typeof req.body.deadline_at!=='string'||!Number.isFinite(Date.parse(req.body.deadline_at))||Date.parse(req.body.deadline_at)<=Date.now()))return res.status(400).json({code:'INVALID_DEADLINE'});
   const admin=(req as any).microfixdRole==='admin';
-  const mission:Mission={mission_id:uuid(`${tenant}:${key}`),tenant_id:tenant,created_by:(req as any).microfixdUserId??'operator',created_at:new Date().toISOString(),objective:req.body.objective.trim(),constraints:{completion_policy:'objective-v1',peer_review_mode:req.body.peer_review_mode==='required'?'required':'standard',tool_approval_mode:admin&&req.body.tool_approval_mode!=='manual'?'preauthorized':'manual',approval_actor:admin?((req as any).microfixdUserId??'admin'):null,...(req.body.deadline_at?{deadline_at:req.body.deadline_at}:{}),max_tokens:Number.isInteger(req.body.max_tokens)?Math.max(1,Math.min(100000,req.body.max_tokens)):32000,browser_origins:Array.isArray(req.body.browser_origins)?req.body.browser_origins.filter((v:unknown)=>{try{return typeof v==='string'&&new URL(v).origin===v&&v.startsWith('https://');}catch{return false;}}):[],tool_permissions:Array.isArray(req.body.tool_permissions)?req.body.tool_permissions.filter((t:unknown)=>typeof t==='string'&&ENABLED_TOOLS.includes(t)):[...ENABLED_TOOLS],...(req.body.plan?{plan:req.body.plan}:{})},status:'queued',result_artifact_id:null};
+  const mission:Mission={mission_id:uuid(`${tenant}:${key}`),tenant_id:tenant,created_by:(req as any).microfixdUserId??'operator',created_at:new Date().toISOString(),objective:req.body.objective.trim(),constraints:{completion_policy:'objective-v1',peer_review_mode:req.body.peer_review_mode==='required'?'required':'standard',tool_approval_mode:admin&&req.body.tool_approval_mode!=='manual'?'preauthorized':'manual',approval_actor:admin?((req as any).microfixdUserId??'admin'):null,...(req.body.deadline_at?{deadline_at:req.body.deadline_at}:{}),max_tokens:Number.isInteger(req.body.max_tokens)?Math.max(1,Math.min(100000,req.body.max_tokens)):32000,browser_origins:Array.isArray(req.body.browser_origins)?req.body.browser_origins.filter((v:unknown)=>{try{return typeof v==='string'&&new URL(v).origin===v&&v.startsWith('https://');}catch{return false;}}):[],tool_permissions:Array.isArray(req.body.tool_permissions)?req.body.tool_permissions.filter((t:unknown)=>typeof t==='string'&&ENABLED_TOOLS.includes(t)):[...DEFAULT_TOOLS],...(req.body.plan?{plan:req.body.plan}:{})},status:'queued',result_artifact_id:null};
   if(req.body.skill_id!==undefined){
    if(req.body.plan||typeof req.body.skill_id!=='string'||typeof req.body.skill_revision!=='string'||!req.body.skill_inputs||typeof req.body.skill_inputs!=='object'||Array.isArray(req.body.skill_inputs))return res.status(400).json({code:'INVALID_SKILL_REQUEST'});
    try{const selected=await readWorkflowSkill(plannerClient(),tenant,req.body.skill_id,req.body.skill_revision);mission.constraints.plan=JSON.parse(JSON.stringify(compileSkill(selected.skill,req.body.skill_inputs,mission.constraints.tool_permissions as string[])));mission.constraints.workflow_skill={id:selected.skill.id,revision:selected.revision};}
@@ -132,6 +133,14 @@ plannerRouter.post('/missions/:id/reconcile/:subtask',async(req,res)=>{
  const {data:task,error:taskError}=await client.from('spine_rows').select('data').eq('tenant_id',tenant).eq('kind','tasks').eq('id',data.data.task_id).single();if(taskError)throw taskError;
  const result=req.body.result;
  if(!result||!validateSchema(result.normalized,task.data.expected_output_schema)||!result.evidence||typeof result.evidence.confirmation!=='string'||!result.evidence.confirmation.trim())return res.status(400).json({code:'VERIFIED_RESULT_REQUIRED'});
+ if(data.data.tool_request?.name===SANDBOX_WRITE){
+  const mission=await client.from('spine_rows').select('data').eq('tenant_id',tenant).eq('kind','missions').eq('id',req.params.id).single();
+  if(mission.error || req.body.request_hash!==result.evidence.request_hash)throw new Error('INVALID_SANDBOX_RECONCILIATION');
+  await verifySandboxResult(client,data.data.tool_request,{
+   tenant_id:tenant,mission_id:req.params.id,task_id:data.data.task_id,subtask_id:req.params.subtask,
+   idempotency_key:tenant+':'+req.params.subtask,constraints:mission.data.data.constraints,tool_permissions:task.data.tool_permissions
+  },result);
+ }
  const {error:failure}=await client.rpc('spine_reconcile',{p_tenant:tenant,p_mission:req.params.id,p_subtask:req.params.subtask,p_hash:req.body.request_hash,p_result:{...result,evidence:{...result.evidence,reconciled_by:(req as any).microfixdUserId??'admin'}},p_actor:(req as any).microfixdUserId??'admin'});if(failure)throw failure;
  res.json({success:true});}catch{res.status(409).json({code:'RECONCILIATION_CONFLICT'});}
 });

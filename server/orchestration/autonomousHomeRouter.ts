@@ -1,7 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
 import { getPending as getPendingHitl, decide as decideHitl } from '../hitl/hitlManager';
-import { ENABLED_TOOLS } from '../planner/governedTools';
+import { DEFAULT_TOOLS } from '../planner/governedTools';
 import { plannerClient } from '../planner/supabaseRuntime';
 import { submitMission } from '../planner/plannerRouter';
 import { runCommand } from './commandCenter';
@@ -120,7 +120,7 @@ export async function collectPendingDecisions(tenantId: string): Promise<{
         .select('*')
         .eq('tenant_id', tenantId)
         .eq('status', 'pending')
-        .order('created_at', { ascending: false })
+        .order('expires_at', { ascending: true })
         .limit(20),
       client
         .from('spine_rows')
@@ -154,9 +154,12 @@ export async function collectPendingDecisions(tenantId: string): Promise<{
           id: `approval:${row.mission_id}:${row.subtask_id}:${row.request_hash}`,
           kind: 'approval',
           title: `Approve ${actionName.replace(/_/g, ' ')}`,
-          summary: `Paused while handling "${objective.slice(0, 120)}". Confirm to run ${actionName}.`,
+          summary: actionName === 'sandbox_write_file'
+            ? `Create private file ${String((reqObj.arguments as Record<string, unknown>)?.filename || '')} for "${objective.slice(0,120)}". Review the exact content in Mission Control.`
+            : `Paused while handling "${objective.slice(0, 120)}". Confirm to run ${actionName}.`,
           impactScope: actionName.includes('repair') || actionName.includes('push')
             ? 'Code or repository write operation'
+            : actionName === 'sandbox_write_file' ? 'Create one private mission file'
             : actionName.includes('sandbox')
               ? 'Isolated code execution'
               : 'Protected autonomous action',
@@ -278,7 +281,7 @@ autonomousHomeRouter.post('/auto', async (req: Request, res: Response, next: Nex
         : classification.derivedOrigins,
       tool_permissions: Array.isArray(body.tool_permissions) && body.tool_permissions.length
         ? body.tool_permissions
-        : [...ENABLED_TOOLS],
+        : [...DEFAULT_TOOLS],
     };
     if (!req.headers['idempotency-key']) {
       req.headers['idempotency-key'] = randomUUID();
@@ -391,7 +394,7 @@ autonomousHomeRouter.post('/decisions/resolve', async (req: Request, res: Respon
       req.body = {
         objective: combinedTask,
         browser_origins: classification.derivedOrigins,
-        tool_permissions: [...ENABLED_TOOLS],
+        tool_permissions: [...DEFAULT_TOOLS],
       };
       req.headers['idempotency-key'] = randomUUID();
       return submitMission(req, res, next);

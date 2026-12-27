@@ -274,6 +274,23 @@ export const TOOL_REGISTRY: ToolDefinition[] = [
   },
 ];
 
+// Only the durable mission path can invoke this tool. Never grant it by default.
+export const SANDBOX_WRITE = 'sandbox_write_file';
+if (process.platform === 'linux' && process.env.MICROFIXD_FABRIC_ROOT?.trim()) {
+  TOOL_REGISTRY.push({
+    name: SANDBOX_WRITE, organ: 'system_catalog', action: 'sandbox.write_file',
+    description: 'Create one private mission file. Requires a separate exact-action decision. No replacement or execution.',
+    parameters: {
+      type: 'object', required: ['filename', 'content', 'format'],
+      properties: {
+        filename: {type: 'string', description: 'Single filename, up to 96 ASCII letters, digits, dots, hyphens or underscores.'},
+        content: {type: 'string', description: 'UTF-8 text, 64 KiB maximum. Do not include secrets.'},
+        format: {type: 'string', enum: ['text', 'json'], description: 'JSON requires parsing before publication.'},
+      },
+    },
+  });
+}
+
 export function getTool(name: string): ToolDefinition | undefined {
   return TOOL_REGISTRY.find(t => t.name === name);
 }

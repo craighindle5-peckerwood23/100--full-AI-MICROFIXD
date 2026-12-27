@@ -10,7 +10,10 @@ import {dispatchOrgan} from '../organs/dispatch';
 import {organRegistry} from '../organs/organRegistry';
 import {probeOrgan} from '../organs/probes';
 import {EXECUTORS} from '../organs/executors';
-import {TOOL_REGISTRY,getTool} from '../tools/toolRegistry';
+import {sandboxRequest, sandboxRoot} from '../../kernel/spine-sandbox';
+import {publishSandboxFile} from '../../fabric/local-sandbox';
+import {verifySandboxResult} from './sandboxEvidence';
+import {SANDBOX_WRITE,TOOL_REGISTRY,getTool} from '../tools/toolRegistry';
 import {getExecutor} from '../organs/executors';
 import {publicPageURL} from '../tools/publicPageReader';
 import {BrowserManager} from '../playwright/browserManager';
@@ -28,6 +31,7 @@ import {liveCapabilityLedger} from '../runtime/liveCapabilities';
 import {listConnectors} from '../plugins/pluginRegistry';
 import {discoverRemoteMcpTools,executeConnectorTool} from '../plugins/connectorExecutor';
 export const ENABLED_TOOLS=TOOL_REGISTRY.map(tool=>tool.name);
+export const DEFAULT_TOOLS=ENABLED_TOOLS.filter(name=>name!==SANDBOX_WRITE);
 export const BROWSER_TOOLS=new Set(['run_browser_workflow','inspect_browser_page','navigate_browser','scrape_url','take_screenshot','click_element','crawl_website']);
 export const READ_TOOLS=new Set(['read_authorized_source','search_vehicle_catalog','search_vehicle_references','list_workflow_skills','read_mission_artifact','search_mission_history','recall_knowledge','recall_procedures','obd_connection_setup','list_obd_sessions','read_obd_status','list_automotive_cases','read_automotive_case','list_system_capabilities','probe_system_organ','run_live_capability_probe','metacognitive_multi_domain_reason','retrospect_inception_to_outcome','list_app_connectors','discover_mcp_server','read_public_page','get_github_repo','scan_for_security_issues']);
 export function requestHash(value:JSONValue):string {
@@ -38,7 +42,21 @@ export class ExecutionPause extends Error {constructor(public code:'WAITING_APPR
 export function createGovernedTools(client:SupabaseClient,tenant:string,mission:string,owner:string,repairModel?:Parameters<typeof repairSource>[4],supervisor:MetacognitiveSupervisor=createSupervisor(client,tenant),reviewCandidate?:(candidate:JSONValue,context:ExecutionContext,author:string)=>Promise<void>) {
  const subject=(request:JSONObject,context:ExecutionContext):Subject=>({tenant_id:context.tenant_id,mission_id:mission,subtask_id:context.subtask_id,agent_id:'tool-executor',action:getTool(String(request.name))?.name??'unknown_tool',input:request,deadline_at:context.constraints.deadline_at,permitted:context.tool_permissions.includes(String(request.name))});
  const run=async(subtask:string)=>{const {data,error}=await client.from('spine_tool_runs').select('*').eq('tenant_id',tenant).eq('mission_id',mission).eq('subtask_id',subtask).maybeSingle();if(error)throw new Error(error.code);return data;};
+ const parkSandbox=async(context:ExecutionContext,hash:string,candidate:ExecutionResult|null)=>{
+  // Retain a disputed candidate for operator inspection, never replace an acknowledged finish.
+  try{
+   const {error}=await client.rpc('spine_park_sandbox',{p_tenant:tenant,p_mission:mission,p_subtask:context.subtask_id,
+    p_owner:owner,p_hash:hash,p_candidate:candidate});
+   if(error)throw error;
+  }catch{console.error('[sandbox] outcome unavailable, durable start still requires reconciliation');}
+ };
+ const checkSandbox=async(request:JSONObject,context:ExecutionContext,result:ExecutionResult)=>{
+  if(request.name!==SANDBOX_WRITE)return;
+  try{await verifySandboxResult(client,request,context,result);}
+  catch{throw new ExecutionPause('RECONCILIATION_REQUIRED');}
+ };
  const recoverTool=async(sub:Subtask,context:ExecutionContext):Promise<ExecutionResult|null>=>{
+  if(sub.tool_request?.name===SANDBOX_WRITE && (sub.tenant_id!==tenant || sub.task_id!==context.task_id || sub.subtask_id!==context.subtask_id))throw new Error('SANDBOX_SCOPE_REQUIRED');
   const prior=await run(sub.subtask_id);
   if(!prior)return null;
   if(context.tenant_id!==tenant||context.mission_id!==mission)throw new Error('TENANT_MISMATCH');
@@ -47,6 +65,7 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
   const trace = await supervisor.before(operation);
   if (prior.status === 'succeeded') {
    const result = prior.result as ExecutionResult;
+   await checkSandbox(sub.tool_request!,context,result);
    await gateRecovered(operation, trace, result);
    return result;
   }
@@ -86,16 +105,18 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
   const prior=await run(context.subtask_id);
   if(prior){if(prior.request_hash!==hash)throw new Error('REQUEST_CHANGED');if(prior.status==='succeeded'){
    const result=prior.result as ExecutionResult;
+   await checkSandbox(request,context,result);
    await gateRecovered(subject(request,context), entryTrace, result);
    return result;
   }throw new ExecutionPause('RECONCILIATION_REQUIRED');}
+  if(name===SANDBOX_WRITE){sandboxRequest(request,context);await sandboxRoot();}
   const readSource = name === 'read_authorized_source'
    ? prepareAuthorizedSource({source_id: String(args.source_id), path: String(args.path)}, tenant) : null;
   // The database's immutable allowlist contains only these three read tools.
   // Other read tools still need an automatically recorded exact-action receipt.
   const protectedAction=!['read_public_page','get_github_repo','scan_for_security_issues'].includes(name);
   if(protectedAction){
-   const automatic=READ_TOOLS.has(name)||(context.constraints.tool_approval_mode==='preauthorized'&&typeof context.constraints.approval_actor==='string'&&context.constraints.approval_actor.length>0);
+   const automatic=READ_TOOLS.has(name)||(name!==SANDBOX_WRITE&&context.constraints.tool_approval_mode==='preauthorized'&&typeof context.constraints.approval_actor==='string'&&context.constraints.approval_actor.length>0);
    const receipt={tenant_id:tenant,mission_id:mission,subtask_id:context.subtask_id,request_hash:hash,request,
     ...(automatic?{status:'approved',decided_by:READ_TOOLS.has(name)?'read-only-policy':String(context.constraints.approval_actor),decided_at:new Date().toISOString()}:{} )};
    // Ignore duplicates: never overwrite an operator rejection or consumed receipt.
@@ -130,6 +151,8 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
     else if(name==='scrape_url')raw={text:(await browser.getText(String((args as JSONObject).selector??'body'))).slice(0,16000),url:navigation!.url,title:navigation!.title};
     else raw=navigation!;
    }finally{await browser.stop();}
+  }else if(name===SANDBOX_WRITE){
+   raw=await publishSandboxFile(client,request,context,owner,async()=>{await supervisor.before(subject(request,context));});
   }else if(readSource){raw=JSON.parse(JSON.stringify(await readSource()));
   }else if(name==='repair_source_code'){
    const input=args as JSONObject;
@@ -173,7 +196,8 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
    raw=JSON.parse(JSON.stringify(await getExecutor(tool.organ)(tool.action,payload as Record<string,unknown>))) as JSONValue;
   }
   }catch(error){
-   if(name!=='repair_source_code')try{await enqueueSourceIncident(client,context,error);}catch{console.error('[repair] incident queue unavailable; original failure retained');}
+   if(name===SANDBOX_WRITE)await parkSandbox(context,hash,null);
+   else if(name!=='repair_source_code')try{await enqueueSourceIncident(client,context,error);}catch{console.error('[repair] incident queue unavailable; original failure retained');}
    if(name==='repair_source_code'){
     const message=error instanceof Error?error.message:'';
     const code=/^[A-Z][A-Z0-9_]{2,100}$/.test(message)?message:error instanceof SyntaxError?'REPAIR_INVALID_MODEL_JSON':error instanceof TypeError?'REPAIR_DEPENDENCY_TYPE_ERROR':'REPAIR_EXECUTION_FAILED';
@@ -184,10 +208,12 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
   if(raw&&typeof raw==='object'&&!Array.isArray(raw)&&('error' in raw||raw.success===false))throw new Error('TOOL_EXECUTION_FAILED');
   const result:ExecutionResult={raw,normalized:{result:raw},evidence:{tool:name,request_hash:hash,idempotency_key:context.idempotency_key,completed_at:new Date().toISOString()}};
   try {
+   await checkSandbox(request,context,result);
    await supervisor.candidate(subject(request,context),trace,result.normalized,{valid:Boolean(result.evidence.request_hash),confidence:result.evidence.confidence});
    const {error}=await client.rpc('spine_finish_tool',{p_tenant:tenant,p_mission:mission,p_subtask:context.subtask_id,p_owner:owner,p_hash:hash,p_result:result});
    if(error)throw new ExecutionPause('RECONCILIATION_REQUIRED');
   } catch {
+   if(name===SANDBOX_WRITE)await parkSandbox(context,hash,result);
    // The durable start receipt identifies the effect for reconciliation. Never dispatch it again.
    throw new ExecutionPause('RECONCILIATION_REQUIRED');
   }
@@ -200,6 +226,7 @@ export function createGovernedTools(client:SupabaseClient,tenant:string,mission:
    if(tenant!==(process.env.MICROFIXD_REPAIR_OWNER_TENANT||'default')||context.constraints.tool_approval_mode!=='preauthorized'||!context.constraints.approval_actor)throw new Error('REPAIR_OWNER_ADMIN_REQUIRED');
    if(!repairModel||!process.env.MICROFIXD_REPAIR_RUNNER_URL||!process.env.GITHUB_TOKEN)throw new Error('REPAIR_RUNNER_UNCONFIGURED');
   }
+  if(name===SANDBOX_WRITE){request=structuredClone(request);context=structuredClone(context);}
   const operation=subject(request,context);
   return supervisor.withTrace(operation,trace=>metacognitiveContext.run({supervisor,subject:operation},()=>executeToolUnchecked(request,context,trace)));
  };

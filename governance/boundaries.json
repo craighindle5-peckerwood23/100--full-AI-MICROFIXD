@@ -11,10 +11,15 @@
     "server/security/identityLock.ts": "8f73ea2ec740f6bec0792f83f80aa34b12f66d3b9e88750db0ef6b03ec73b334",
     "server/security/rbac.ts": "d0a8e637adbd853dacc9732b0ad11954765e9927425085a05404a12ad69dc335",
     "server/planner/missionAudit.ts": "669228a20b119890b0c92f6915e29f4aaec9cc83a5f207540c77663fcfdb08da",
-    "server/planner/governedTools.ts": "a0d431fc12dbd4c4dc4dc281b79e7e135e2021d5e40f562c5c1ffa29be6e3aef",
+    "server/planner/governedTools.ts": "65143393f519f3db5e0d0f18c8bc9ba0a8dedadda77fe32a5e24c61de75c08f7",
     "public/recovery.html": "0a94940293f39e84d5e6dc76667d9633c378ca7fb9ef5057bf3cdd554d41972c",
     "public/recovery-worker.js": "c4ff9533fb867b97f1776d813c87059de40157bd053cba34cd1facd6b3e9240b",
     "server/organs/organs/brainOrgan.ts": "a885b6473f7d39d0d44dfdc26a18e334528cbb6a2264a7bd8434d1c176341379",
-    "server/orchestration/commandCenter.ts": "9c485d0a84adc585e48513c4ca26adedb297969e56c3dfdb2f030751c31e613a"
+    "server/orchestration/commandCenter.ts": "9c485d0a84adc585e48513c4ca26adedb297969e56c3dfdb2f030751c31e613a",
+    "fabric/local-sandbox.ts": "de15dc4508ecf5c4d278833091ffd6c9b58c62580f34a57c58d4e7746d7f7ba3",
+    "kernel/spine-sandbox.ts": "ac884a9de141b45ffa3fe500b06199f85012fd4d7c06c3a3c5584a35e083863e",
+    "server/planner/sandboxEvidence.ts": "d3eb8d8f59a9b877bf4e83a70265fcafbb450a14d057f6327cc64add9177609a",
+    "kernel/contract-gateway.ts": "bacca99a27976b2d5fdbb6e41df00865e546b866f4cc6e3d3b4c5c3bb6ec34a8",
+    "contracts/execution-contract.ts": "00a32b9a19b5510303e9f7db8b7e937a2d0e22e3a91b9281ba57768816700396"
   }
 }

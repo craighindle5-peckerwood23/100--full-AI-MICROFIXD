@@ -75,3 +75,13 @@ test("the sandbox preserves destinations accessible only through symlinks", { sk
     assert.equal(await readFile(original, "utf8"), '{"original":true}');
   });
 });
+
+test("an isolated write cannot present a human approval ID or unsupported capability as authority", {skip: process.platform !== "linux"}, async () => {
+  await withSandbox(async root => {
+    const c = contract();
+    const payload = {relativePath: c.intent.target, content: "{}"};
+    await assert.rejects(executeSandboxWrite({...c, policy:{...c.policy, humanApprovalRequired:true, humanApprovalId:"caller"}},root,payload), /durable execution spine/);
+    await assert.rejects(executeSandboxWrite({...c, execution:{...c.execution, requiredCapabilities:["other"]}},root,payload), /Unsupported/);
+    assert.deepEqual(await readdir(root),[]);
+  });
+});
