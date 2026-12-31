@@ -17,8 +17,25 @@ try{
  let output='',selected=false;child.stdout.on('data',b=>{output+=b;const option=output.match(/(\d+)\. ELM327 Wi-Fi \/ TCP adapter/);if(option&&!selected){selected=true;child.stdin.write(option[1]+'\n'+`127.0.0.1:${adapter.address().port}`+'\n');}});child.stderr.on('data',b=>output+=b);
  const timer=setTimeout(()=>child.kill(),15000);const code=await new Promise((r,j)=>{child.on('error',j);child.on('exit',r);});clearTimeout(timer);
  assert.equal(code,0,output);assert.equal(records.size,1);const session=[...records.values()][0];assert.equal(session.latest.status,'disconnected');
- const receipts=[],finished=[];const client={from:table=>{
-   const filters={};const builder={select:()=>builder,eq:(k,v)=>{filters[k]=v;return builder;},maybeSingle:async()=>({data:table==='spine_tool_runs'?null:{data:records.get(filters.id)},error:null}),upsert:async value=>{receipts.push(value);return {error:null};}};return builder;
+ const receipts=[],finished=[],events=[];
+ let auditAvailable=true;
+ const client={from:table=>{
+   if(table==='metacognitive_events')return {insert:async event=>{
+     assert.equal(event.tenant_id,'test-tenant');
+     if(!auditAvailable)return {error:{code:'TEST_AUDIT_OUTAGE'}};
+     events.push(event);
+     return {error:null};
+   }};
+   if(table==='spine_approvals')return {upsert:async value=>{receipts.push(value);return {error:null};}};
+   const filters={};
+   const builder={select:()=>builder,eq:(k,v)=>{filters[k]=v;return builder;},maybeSingle:async()=>{
+     assert.equal(filters.tenant_id,'test-tenant');
+     if(table==='metacognitive_controls')return {data:{halted:false},error:null};
+     if(table==='spine_tool_runs')return {data:null,error:null};
+     assert.equal(table,'automotive_obd_sessions');
+     return {data:{data:records.get(filters.id)},error:null};
+   }};
+   return builder;
  },rpc:async(name,args)=>{if(name==='spine_finish_tool')finished.push(args.p_result);return {data:true,error:null};}};
  const tools=createGovernedTools(client,'test-tenant','test-mission','test-worker');
  const context={tenant_id:'test-tenant',mission_id:'test-mission',subtask_id:'test-subtask',idempotency_key:'test-idempotency',tool_permissions:['read_obd_status'],constraints:{}};
@@ -28,6 +45,16 @@ try{
  assert.equal(result.raw.sessions[0].understanding.engineRunning,null); // Bridge closed: cached RPM is not current running proof.
  assert.equal(receipts[0].status,'approved');assert.equal(receipts[0].decided_by,'read-only-policy');assert.equal(finished.length,1);
  const setup=await tools.executeTool({name:'obd_connection_setup',arguments:{}},{...context,subtask_id:'test-setup-subtask',tool_permissions:['obd_connection_setup']});assert.equal(setup.raw.localBridgeRequired,true);assert.equal(setup.raw.capabilities.hardwareCompatibilityVerified,false);assert.equal(finished.length,2);
+ for(const action of ['read_obd_status','obd_connection_setup']){
+   const candidate=events.find(event=>event.action===action&&event.phase==='candidate');
+   assert.equal(candidate?.assessment.verdict,'allow');
+   assert.ok(events.some(event=>event.phase==='before'&&event.trace_id===candidate.trace_id&&event.action===action));
+ }
+ auditAvailable=false;
+ await assert.rejects(tools.executeTool({name:'read_obd_status',arguments:{obd_session_id:session.id}},
+   {...context,subtask_id:'test-audit-outage',idempotency_key:'test-audit-outage'}),/METACOGNITIVE_TELEMETRY_UNAVAILABLE/);
+ assert.equal(receipts.length,2);
+ assert.equal(finished.length,2);
  assert.ok(requests.every(c=>Object.hasOwn(replies,c)));assert.ok(!requests.includes('04'));
  console.log('PASS: TCP adapter emulator → actual guided Python bridge → authenticated Express router → session repository → governed read_obd_status → decoded VIN/DTC/RPM and disconnected state. No physical hardware was used.');
 }finally{await new Promise(r=>server.close(r));await new Promise(r=>adapter.close(r));}

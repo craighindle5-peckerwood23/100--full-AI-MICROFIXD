@@ -34,7 +34,7 @@
     "test:engineering": "node --test tests/engineering-loop.test.mjs tests/engineering-state.test.mjs",
     "engineer:loop": "node scripts/engineering-loop.mjs",
     "posttest": "node --import tsx --test tests/metacognition.test.ts",
-    "test:adapters": "node --import tsx --test tests/governed-adapter-runtime.test.ts tests/mission-dispatcher-wiring.test.ts tests/dispatcher-tracking-hook.test.ts tests/backoff-engine.test.ts tests/orchestrator-app-integration.test.ts tests/orchestrator-controller.test.ts",
+    "test:adapters": "node --import tsx --test tests/governed-adapter-runtime.test.ts tests/mission-dispatcher-wiring.test.ts tests/dispatcher-tracking-hook.test.ts tests/backoff-engine.test.ts tests/orchestrator-app-integration.test.ts tests/orchestrator-controller.test.ts && npm run test:obd-e2e",
     "test:obd-bridge": "cd integrations/obd-bridge && python -m unittest discover -s tests -v",
     "test:obd-e2e": "node --import tsx tests/obd-bridge-e2e.mjs",
     "prepare:chromium": "node scripts/prepare-chromium.mjs"
