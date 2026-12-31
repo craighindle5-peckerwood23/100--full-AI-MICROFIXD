@@ -11,10 +11,12 @@
     "start": "node dist/index.js",
     "stdio": "node dist/index.js --stdio",
     "index": "node dist/index.js --index",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "bridge": "node dist/bridge.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@octokit/auth-app": "8.3.1",
     "@octokit/rest": "22.0.1",
     "@supabase/supabase-js": "2.116.0",
     "express": "4.22.3",

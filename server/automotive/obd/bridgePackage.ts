@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {zipSync} from 'fflate';
 /** Fixed allowlist only: no credentials, environment files, vendor DLLs, or session data. */
-export const BRIDGE_PACKAGE_FILES=['bridge.py','discovery.py','elm327.py','j2534.py','requirements.txt','README.md','START-WINDOWS.cmd'] as const;
+export const BRIDGE_PACKAGE_FILES=['bridge.py','oem_service.py','discovery.py','elm327.py','j2534.py','requirements.txt','README.md','START-WINDOWS.cmd'] as const;
 export function bridgePackage(){
  const root=new URL('../../../integrations/obd-bridge/',import.meta.url);
  const entries:Record<string,Uint8Array>={};

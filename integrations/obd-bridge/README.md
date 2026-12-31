@@ -89,3 +89,19 @@ Primary implementation references:
 - https://www.scandoc.org/en/develop/j2534/pt_start_msgfilt.html
 - https://www.scandoc.org/en/develop/j2534/pt_readmsg.html
 - https://www.elmelectronics.com/wp-content/uploads/2017/01/ELM327DS.pdf
+
+## Powerband OEM service lab
+
+Run python oem_service.py --simulate TCM for a virtual read, local approval,
+simulated update and readback. ECM, PCM and BCM are also supported in the lab.
+Use python oem_service.py --chrysler-check ECM --year 2006 for driver count and
+a coverage reminder only. This never opens an adapter. No live programming
+provider is registered. A physical implementation requires a separate OEM
+application or authorized API, verified part and calibration applicability,
+licensed interface, physical safeguards, recovery and measured results.
+
+For a local CAN calibration identity check use python oem_service.py --read-calibrations
+followed by the trusted registered manufacturer's absolute 04.04 DLL path on Windows.
+Stop any other tool holding the interface first. This reads supported Mode 09 CALID
+and CVN responses by address only. Missing results are unknown. A CALID is not
+a firmware image, an OEM part-number match, or authorization to program.

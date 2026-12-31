@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub review · Microfixd</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body><main>
+<header><b>MICROFIXD</b> / ENGINEERING <button id="clear">Clear session</button></header>
+<h1>GitHub review</h1>
+<p id="target"></p>
+<section>
+<label>Project<select id="project"><option value="microfixd">Microfixd</option><option value="powerband">Powerband Automotive Intelligence</option></select></label>
+<label>Bridge key<input type="password" id="key" placeholder="Read or write key for this project" autocomplete="off" spellcheck="false"></label>
+<button id="connect">Check connection</button>
+<p>Use a bridge key here. Keep GitHub private keys on the server.</p>
+</section>
+<output id="status" role="status">Disconnected</output>
+<div id="work" hidden>
+<section><h2>Inspect repository</h2>
+<label>Review branch<input id="branch" value="mcp/" autocapitalize="none" spellcheck="false"></label>
+<div class="row"><button id="branchNew" data-write>Create branch</button><button id="prs">Pull requests</button><button id="issues">Issues</button></div>
+<label>Read from<select id="source"><option value="">Release base</option><option value="branch">Review branch</option></select></label>
+<label>File or directory<input id="path" placeholder="src/example.ts" autocapitalize="none" spellcheck="false"></label>
+<div class="row"><button id="list">List directory</button><button id="read">Read file</button></div>
+<pre id="results" hidden></pre></section>
+<section><h2>Review file</h2>
+<p>To edit an existing file, read it from the review branch first. New files must have an unused path. Review the full text before committing.</p>
+<textarea id="content" rows="12" aria-label="Full file text" spellcheck="false" autocapitalize="none"></textarea>
+<label>Commit message<input id="message"></label>
+<div class="row"><button id="create" data-write>Add new file</button><button id="update" data-write>Commit edit</button></div></section>
+<section><h2>Submit for review</h2>
+<label>Title<input id="title"></label><label>Description<textarea rows="4" id="body"></textarea></label>
+<div class="row"><button id="pr" data-write>Open draft PR</button><button id="issue" data-write>Create issue</button></div>
+<p>Issues may be public. Merging a PR into the release branch can deploy to Render.</p></section>
+</div>
+</main></body></html>
