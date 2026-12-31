@@ -3,6 +3,7 @@ export function obdConnectionSetup(){
  return {
   version:2,
   localBridgeRequired:true,
+  oemService:{simulationCommand:['python','oem_service.py','--simulate','ECM'],simulationModules:['ECM','PCM','TCM','BCM'],liveProvider:null,liveWrites:false},
   discoveryCommand:['python','bridge.py','--discover'],
   guidedCommand:['python','bridge.py','--setup'],
   automaticCommand:['python','bridge.py','--auto'],

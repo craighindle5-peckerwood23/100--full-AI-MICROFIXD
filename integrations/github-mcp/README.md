@@ -49,3 +49,7 @@ npm test
 Protocol tests use the SDK client against actual local HTTP transport with fake GitHub data. They verify initialize/discovery/calls, read authentication, origin rejection and blocked writes. Provider/database mocks do not establish live credential validity.
 
 The root OS TypeScript project excludes this independent package. Validate the OS before installing this package's dependencies to detect accidental dependency coupling. Render builds explicitly include dev dependencies needed for TypeScript declarations.
+
+## Private review service
+
+Use [review bridge setup](REVIEW.md) to connect an authorized MCP client to the two project scopes with a separately installed GitHub App. Start it with `npm run bridge`. The existing memory service and stdio commands keep their original configuration.
