@@ -13,6 +13,46 @@ export function parseIsolatedRequest(args:JSONObject):IsolatedRequest {
 export type SandboxFactory=(options:SandboxOpts)=>Promise<Pick<Sandbox,'sandboxId'|'files'|'commands'|'runCode'|'kill'>>;
 let active=0;
 export function sandboxConfigured(){return !!process.env.E2B_API_KEY?.trim();}
+
+// The only executable recipe selected by the file check. The SDK independently
+// reads its output before teardown. No operator text is interpolated into code.
+const checkPath='execution-test.txt';
+const checkCode=`from pathlib import Path
+from uuid import uuid4
+value = str(uuid4())
+path = Path("execution-test.txt")
+with path.open("x", encoding="ascii") as f:
+    f.write(value)
+if path.read_bytes() != value.encode("ascii"):
+    raise IOError("File readback did not match")
+print(value)`;
+export function sandboxFileCheckPlan(objective:string,permissions:unknown) {
+ const command=objective.trim().replace(/\s+/g,' ').toLowerCase();
+ if(command!=='run sandbox file check'&&command!=='create a sandbox file named execution-test.txt. generate a random uuid and write it into the file. physically read the file back using the authorized tool runtime. verify its contents and return the downloadable file, mission id, tool execution id, and verification evidence. persist the mission record in supabase. do not simulate execution.')return null;
+ const name='run_isolated_code';
+ if(!Array.isArray(permissions)||!permissions.includes(name))throw new Error('SANDBOX_SCOPE_REQUIRED');
+ if(!sandboxConfigured())throw new Error('ISOLATED_SANDBOX_NOT_CONFIGURED');
+ const args={language:'python',code:checkCode,allow_network:false,outputs_json:JSON.stringify([checkPath])};
+ const file={type:'object',required:['path','content','bytes','encoding','sha256'],properties:{
+  path:{type:'string',enum:[checkPath]},content:{type:'string',minLength:36,maxLength:36},
+  bytes:{type:'integer',enum:[36]},encoding:{type:'string',enum:['utf8']},sha256:{type:'string',minLength:64,maxLength:64}
+ }};
+ const properties={
+  provider:{type:'string',enum:['e2b']},sandbox_id:{type:'string',minLength:1},
+  network_enabled:{type:'boolean',enum:[false]},execution_error:{type:'null'},cleanup:{type:'string',enum:['terminated']},
+  file_verified:{type:'boolean',enum:[true]},files:{type:'array',minItems:1,maxItems:1,items:file}
+ };
+ return [{agent_id:null,tool_permissions:[name],input_context:{objective},
+  expected_output_schema:{type:'object',required:['result'],additionalProperties:false,
+   properties:{result:{type:'object',required:Object.keys(properties),properties}}},
+  subtasks:[{agent_id:null,tool_request:{name,arguments:args},input:{objective}}]}];
+}
+
+function isFileCheck(request:IsolatedRequest){
+ return request.language==='python'&&request.code===checkCode&&!request.allow_network&&
+  !Object.keys(request.files).length&&request.outputs.length===1&&request.outputs[0]===checkPath;
+}
+
 export async function runIsolatedCode(request:IsolatedRequest,scope:{tenant:string;mission:string;subtask:string},create:SandboxFactory=options=>Sandbox.create(options)):Promise<JSONObject>{
  if(!sandboxConfigured())throw new Error('ISOLATED_SANDBOX_NOT_CONFIGURED');
  if(active>=2)throw new Error('ISOLATED_SANDBOX_CAPACITY');
@@ -26,10 +66,25 @@ export async function runIsolatedCode(request:IsolatedRequest,scope:{tenant:stri
   let logBytes=0;const onLog=(message:{line:string})=>{logBytes+=Buffer.byteLength(message.line);if(logBytes>128000)throw new Error('SANDBOX_LOG_LIMIT');};
   const execution=await sandbox.runCode(contextCode,{onStdout:onLog,onStderr:onLog,language:request.language,timeoutMs:60000,requestTimeoutMs:65000,envs:{}});
   const clip=(text:string)=>({text:Array.from(text).slice(0,16000).join(''),total_characters:Array.from(text).length,truncated:Array.from(text).length>16000});
+  const check=isFileCheck(request);
   const files:JSONObject[]=[];let bytes=0;
-  for(const path of request.outputs){const info=await sandbox.files.getInfo(`${root}/${path}`);if(info.size>128000||bytes+info.size>256000)throw new Error('SANDBOX_OUTPUT_TOO_LARGE');const stream=await sandbox.files.read(`${root}/${path}`,{format:'stream',requestTimeoutMs:10000,streamIdleTimeoutMs:5000});const reader=stream.getReader();const chunks:Uint8Array[]=[];let size=0;try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>128000||bytes+size>256000)throw new Error('SANDBOX_OUTPUT_TOO_LARGE');chunks.push(value);}}catch(error){await reader.cancel();throw error;}finally{reader.releaseLock();}const data=Buffer.concat(chunks);bytes+=data.length;files.push({path,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex'),encoding:'base64',content:Buffer.from(data).toString('base64')});}
+  for(const path of request.outputs){const info=await sandbox.files.getInfo(`${root}/${path}`);if(info.size>128000||bytes+info.size>256000)throw new Error('SANDBOX_OUTPUT_TOO_LARGE');const stream=await sandbox.files.read(`${root}/${path}`,{format:'stream',requestTimeoutMs:10000,streamIdleTimeoutMs:5000});const reader=stream.getReader();const chunks:Uint8Array[]=[];let size=0;try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>128000||bytes+size>256000)throw new Error('SANDBOX_OUTPUT_TOO_LARGE');chunks.push(value);}}catch(error){await reader.cancel();throw error;}finally{reader.releaseLock();}const data=Buffer.concat(chunks);
+   bytes+=data.length;
+   const sha256=createHash('sha256').update(data).digest('hex');
+   if(check){
+    const uuid=execution.logs.stdout.join('').trim();
+    if(execution.error||!sandbox.sandboxId||info.size!==36||!/^([0-9a-f]{8})-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid)
+       ||!data.equals(Buffer.from(uuid,'utf8')))throw new Error('SANDBOX_READBACK_MISMATCH');
+    files.push({path,bytes:data.length,sha256,encoding:'utf8',content:data.toString('utf8')});
+   }else files.push({path,bytes:data.length,sha256,encoding:'base64',content:data.toString('base64')});
+  }
   const result:JSONObject={provider:'e2b',sandbox_id:sandbox.sandboxId,language:request.language,network_enabled:request.allow_network,stdout:clip(execution.logs.stdout.join('\n')),stderr:clip(execution.logs.stderr.join('\n')),execution_error:execution.error?{name:execution.error.name,value:String(execution.error.value).slice(0,2000)}:null,files,authority:'isolated_execution_observation',cleanup:'terminated'};
   // Cleanup is part of success. On uncertain teardown the existing tool ledger requires reconciliation; TTL remains a backstop.
-  await sandbox.kill();sandbox=undefined;return result;
+  const killed=await sandbox.kill();sandbox=undefined;
+  if(check){
+   if(killed!==true)throw new Error('SANDBOX_TEARDOWN_UNCONFIRMED');
+   result.file_verified=true;
+  }
+  return result;
  }finally{if(sandbox)try{await sandbox.kill();}catch{console.error('[sandbox] teardown uncertain; sandbox TTL is 120 seconds');}active--;}
 }

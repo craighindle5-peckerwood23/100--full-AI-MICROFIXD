@@ -37,7 +37,8 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   const [completionReview,setCompletionReview]=useState<{status:string;reason:string}|null>(null);
   const [reconciliation,setReconciliation]=useState('');
   const [submitting,setSubmitting]=useState(false);
-  const [checkKey,setCheckKey]=useState<string|null>(null);
+  const [checkKeys,setCheckKeys]=useState<Record<string,string>>({});
+  const [fileCheck,setFileCheck]=useState<{artifact:Artifact;uuid:string;sha256:string;sandbox:string}|null>(null);
   const [checkEvidence,setCheckEvidence]=useState<Artifact|null>(null);
   const [checkError,setCheckError]=useState('');
   const [submissionKey,setSubmissionKey]=useState<string|null>(null);
@@ -53,6 +54,14 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         setCheckEvidence(detail.artifacts.find(a=>a.mission_id===selectedMissionId&&a.subtask_id&&
           a.evidence.tool==='list_system_capabilities'&&typeof a.evidence.request_hash==='string'&&
           detail.tool_runs.some(run=>run.status==='succeeded'&&run.subtask_id===a.subtask_id&&run.request_hash===a.evidence.request_hash))??null);
+        const source=detail.artifacts.find(a=>a.mission_id===selectedMissionId&&a.subtask_id&&
+          a.evidence.tool==='run_isolated_code'&&!a.evidence.reconciled_by&&typeof a.evidence.request_hash==='string'&&
+          detail.tool_runs.some(run=>run.status==='succeeded'&&run.subtask_id===a.subtask_id&&run.request_hash===a.evidence.request_hash));
+        const result=(source?.content as {result?:{file_verified?:boolean;sandbox_id?:string;files?:{path:string;content:string;sha256:string;encoding:string}[]}})?.result;
+        const file=result?.files?.[0];
+        setFileCheck(source&&detail.mission.status==='succeeded'&&result?.file_verified===true&&result.sandbox_id&&
+          file?.path==='execution-test.txt'&&file.encoding==='utf8'&&/^[0-9a-f-]{36}$/.test(file.content)&&/^[0-9a-f]{64}$/.test(file.sha256)
+          ?{artifact:source,uuid:file.content,sha256:file.sha256,sandbox:result.sandbox_id}:null);
         const reviews=detail.messages.filter(m=>m.content?.kind==='completion_review');setCompletionReview(reviews.at(-1)?.content?.review??null);const stop=detail.messages.filter(m=>m.content?.kind==='planning_error').at(-1)?.content;setPlanningStop(stop&&typeof stop.code==='string'?{missionId:selectedMissionId,code:stop.code,reasons:Array.isArray(stop.reasons)?stop.reasons.filter((v:unknown)=>typeof v==='string'):[]}:null);}
        const current=mapped.find(m=>m.id===selectedMissionId);
        if(current){current.nodes=detail.tasks.map(t=>({id:t.task_id,label:String(t.input_context.objective??'Task'),type:'task',status:t.status==='succeeded'?'completed':t.status==='running'?'running':'pending',assignedAgent:t.agent_id??'Planner'}));
@@ -65,18 +74,18 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   const currentMission=missions.find(m=>m.id===selectedMissionId)??missions[0]??{id:'',codeName:'',title:'No submitted missions',objective:'Submit a mission to begin durable execution.',status:'queued',progress:0,priority:'HIGH',assignedSquad:[],nodes:[],logs:[],createdAt:''} as Mission;
   const decide=async(a:any,decision:string)=>{try{await api('POST',`/planner/missions/${selectedMissionId}/approvals/${a.subtask_id}/decide`,{request_hash:a.request_hash,decision});setApprovals(prev=>prev.filter(p=>p.request_hash!==a.request_hash));setError('');}catch(e){setError(String(e));}};
   const reconcile=async(run:any)=>{try{const result=JSON.parse(reconciliation);await api('POST',`/planner/missions/${selectedMissionId}/reconcile/${run.subtask_id}`,{request_hash:run.request_hash,result});setReconciliation('');setError('');}catch(e){setError(String(e));}};
-  const runCapabilityCheck=async()=>{
+  const runCheck=async(tool:'list_system_capabilities'|'run_isolated_code')=>{
     if(submitting)return;
-    const key=checkKey??crypto.randomUUID();
-    setCheckKey(key);setSubmitting(true);setCheckError('');
+    const key=checkKeys[tool]??crypto.randomUUID();
+    setCheckKeys(keys=>({...keys,[tool]:key}));setSubmitting(true);setCheckError('');
     try{
       const m=await api<DurableMission>('POST','/planner/missions',{
-        objective:'Run list_system_capabilities',tool_permissions:['list_system_capabilities']
+        objective:tool==='run_isolated_code'?'Run sandbox file check':'Run list_system_capabilities',tool_permissions:[tool]
       },{'Idempotency-Key':key});
-      setCheckKey(null);
+      setCheckKeys(keys=>{const next={...keys};delete next[tool];return next;});
       setMissions(prev=>[mapMission(m),...prev.filter(v=>v.id!==m.mission_id)]);
       setSelectedMissionId(m.mission_id);
-    }catch(e){setCheckError(e instanceof Error?e.message:'Capability check submission failed');}
+    }catch(e){setCheckError(e instanceof Error?e.message:'Check submission failed');}
     finally{setSubmitting(false);}
   };
   const handleCreateMission=async(e:React.FormEvent)=>{e.preventDefault();if(submitting||!newObjective.trim())return;setSubmitting(true);
@@ -86,7 +95,8 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   return (
     <div className="h-full flex flex-col gap-4 font-mono text-cyan-400 overflow-y-auto">
       {error && <p role="alert" className="text-red-400 text-xs">{error}</p>}
-      {approvals.filter(a=>a.status==='pending').map(a=><div key={a.request_hash} className="border border-yellow-500/40 rounded p-3 text-xs">
+      {approvals.filter(a=>a.status==='pending'&&a.mission_id===selectedMissionId).map(a=><div key={a.request_hash} className="border border-yellow-500/40 rounded p-3 text-xs">
+        {a.request?.name==='run_isolated_code'&&<p className="text-yellow-300">E2B execution may use paid credits. Review the code and network setting before approval.</p>}
         <p>Human approval required for the exact action below. Expires: {a.expires_at}</p><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(a.request,null,2)}</pre>
         {new Date(a.expires_at).getTime()<=Date.now()&&<button className="px-3 py-2" onClick={()=>void api('POST',`/planner/missions/${selectedMissionId}/approvals/${a.subtask_id}/renew`,{request_hash:a.request_hash}).catch(e=>setError(String(e)))}>Renew expired approval request</button>}
         <button className="px-3 py-2" onClick={()=>void decide(a,'approved')}>Approve action</button><button className="px-3 py-2" onClick={()=>void decide(a,'rejected')}>Reject action</button>
@@ -115,8 +125,12 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={submitting||!catalog.some(t=>t.name==='list_system_capabilities')}
-            onClick={runCapabilityCheck} className="rounded-lg border border-cyan-400 p-2 text-xs text-white disabled:opacity-50">
+            onClick={()=>void runCheck('list_system_capabilities')} className="rounded-lg border border-cyan-400 p-2 text-xs text-white disabled:opacity-50">
             Run capability check <span className="text-cyan-300">(read-only)</span>
+          </button>
+          <button type="button" disabled={submitting||!catalog.some(t=>t.name==='run_isolated_code')}
+            onClick={()=>void runCheck('run_isolated_code')} className="rounded-lg border border-cyan-400 p-2 text-xs text-white disabled:opacity-50">
+            Run sandbox file check
           </button>
           <button
             onClick={() => setShowNewModal(true)}
@@ -128,6 +142,16 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
       </div>
 
       {checkError&&<p role="alert" className="text-red-400 text-xs">{checkError}</p>}
+      {fileCheck&&fileCheck.artifact.mission_id===selectedMissionId&&(
+        <details className="shrink-0 rounded border border-cyan-500/40 p-2 text-xs break-all">
+          <summary className="cursor-pointer text-white">Sandbox file verified · Download and evidence</summary>
+          <a className="block py-2 underline" download="execution-test.txt" href={'data:text/plain;charset=utf-8,'+encodeURIComponent(fileCheck.uuid)}>Download execution-test.txt</a>
+          <p>UUID {fileCheck.uuid}</p><p>SHA-256 {fileCheck.sha256}</p>
+          <p>Mission ID {fileCheck.artifact.mission_id}</p>
+          <p>Tool run (subtask ID) {fileCheck.artifact.subtask_id}</p>
+          <p>Artifact ID {fileCheck.artifact.artifact_id}</p><p>E2B sandbox {fileCheck.sandbox}</p>
+        </details>
+      )}
       {checkEvidence&&checkEvidence.mission_id===selectedMissionId&&(
         <details className="shrink-0 rounded border border-cyan-500/40 p-2 text-xs break-all">
           <summary className="cursor-pointer text-white">Capability check results and evidence</summary>

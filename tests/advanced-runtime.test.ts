@@ -76,3 +76,44 @@ test('isolated execution validates paths, disables network, bounds artifacts and
 test('cancelled specialist provider calls do not dispatch or invent an answer',async()=>{
  const controller=new AbortController();controller.abort();await assert.rejects(()=>completeTextWithFallback([{role:'user',content:'task'}],100,0,undefined,{signal:controller.signal}),/abort/i);
 });
+
+test('sandbox file check requires explicit scope, matching UUID bytes and confirmed shutdown',async()=>{
+ const {sandboxFileCheckPlan}=await import('../server/sandbox/isolatedCode');
+ const {validateSchema}=await import('../server/planner/schema');
+ const {createHash,randomUUID}=await import('node:crypto');
+ const old=process.env.E2B_API_KEY;
+ const command='Run sandbox file check',allowed=['run_isolated_code'];
+ try{
+  delete process.env.E2B_API_KEY;
+  assert.equal(sandboxFileCheckPlan(command+' and upload the result',allowed),null);
+  assert.throws(()=>sandboxFileCheckPlan(command,[]),/SCOPE_REQUIRED/);
+  assert.throws(()=>sandboxFileCheckPlan(command,allowed),/NOT_CONFIGURED/);
+  process.env.E2B_API_KEY='fixture-only';
+  const plan=sandboxFileCheckPlan(command,[...allowed,'other'])!;
+  assert.equal(plan.length,1);
+  const task=plan[0];assert.deepEqual(task.tool_permissions,allowed);
+  const request=task.subtasks[0].tool_request;
+  assert.equal(request.name,allowed[0]);
+  assert.deepEqual(sandboxFileCheckPlan('Create a sandbox file named execution-test.txt. Generate a random UUID and write it into the file. Physically read the file back using the authorized tool runtime. Verify its contents and return the downloadable file, mission ID, tool execution ID, and verification evidence. Persist the mission record in Supabase. Do not simulate execution.',allowed)![0].subtasks[0].tool_request,request);
+  const input=parseIsolatedRequest(request.arguments);
+  assert.deepEqual(input.outputs,['execution-test.txt']);assert.equal(input.allow_network,false);
+  const uuid=randomUUID(),scope={tenant:'t',mission:'m',subtask:'s'};
+  let observed:string=uuid,reported:string=uuid,terminated=true,kills=0,failed=false;
+  const instance:any={sandboxId:'vm-test',commands:{run:async()=>({})},
+   runCode:async()=>({logs:{stdout:[reported+'\n'],stderr:[]},error:failed?{name:'IOError',value:'failed'}:null}),
+   files:{getInfo:async()=>({size:36}),read:async(path:string)=>{
+    assert.equal(path,'/home/user/microfixd/execution-test.txt');
+    return new ReadableStream({start(c){c.enqueue(Buffer.from(observed));c.close();}});
+   }},kill:async()=>{kills++;return terminated;}};
+  const run=()=>runIsolatedCode(input,scope,async opts=>{assert.equal(opts.allowInternetAccess,false);return instance;});
+  const result=await run();
+  assert.equal(validateSchema({result},task.expected_output_schema),true);
+  assert.deepEqual(result.files,[{path:'execution-test.txt',bytes:36,content:uuid,encoding:'utf8',sha256:createHash('sha256').update(uuid).digest('hex')}]);
+  assert.equal(validateSchema({result:{...result,file_verified:false}},task.expected_output_schema),false);
+  observed=randomUUID();await assert.rejects(run,/READBACK_MISMATCH/);
+  observed=reported='x'.repeat(36);await assert.rejects(run,/READBACK_MISMATCH/);
+  observed=reported=uuid;failed=true;await assert.rejects(run,/READBACK_MISMATCH/);
+  failed=false;terminated=false;await assert.rejects(run,/TEARDOWN_UNCONFIRMED/);
+  assert.equal(kills,5);
+ }finally{if(old===undefined)delete process.env.E2B_API_KEY;else process.env.E2B_API_KEY=old;}
+});

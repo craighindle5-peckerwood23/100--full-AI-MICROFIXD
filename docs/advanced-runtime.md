@@ -49,3 +49,11 @@ Existing abandoned missions resume through expiring leases, durable task/artifac
 ## Verification boundaries
 
 Run `bash scripts/verify-production.sh` before committing. Real Chromium tests exercise accessible observation and a form workflow; fixture tests exercise skills, specialist limits and isolated-provider lifecycle. Deployment health verifies the exact released commit. Authenticated live skill/specialist/browser missions and an E2B execution need separate observed production results before claiming end-to-end live capability.
+
+### Verify one sandbox file
+
+Set the server-only `E2B_API_KEY` on the Microfixd web service and deploy. Never enter it into a mission. Key presence alone does not verify provider access or credits.
+
+In Mission Control tap **Run sandbox file check**. This creates a new mission scoped to `run_isolated_code`. An administrator reviews the exact Python action and approves it once. This can consume E2B credits. Missing configuration stops submission. The check never runs user code on the web server.
+
+The fixed program creates `execution-test.txt` exclusively in an isolated workspace, writes a fresh UUIDv4, and reopens it for verification. The server independently reads all 36 bytes through the provider SDK and compares them with the printed UUID. Success requires confirmed teardown. The durable artifact holds the verified text and its SHA-256 digest. **Sandbox file verified · Download and evidence** downloads those bytes after completion. The temporary E2B filesystem is destroyed. This check does not use the separate persistent Linux file tool.

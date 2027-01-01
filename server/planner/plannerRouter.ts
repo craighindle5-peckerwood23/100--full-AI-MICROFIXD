@@ -1,3 +1,4 @@
+import {sandboxFileCheckPlan} from '../sandbox/isolatedCode';
 import {capabilityCheckPlan} from './planOutput';
 import {diagnoseMission} from './missionDiagnosis';
 import {projectMission} from './missionProjection';
@@ -50,13 +51,22 @@ export const submitMission:import('express').RequestHandler=async(req,res)=>{
   }
   if(req.body.skill_id===undefined&&req.body.plan===undefined){
    try{
-    const check=capabilityCheckPlan(mission.objective,Array.isArray(req.body.tool_permissions)?mission.constraints.tool_permissions:[]);
+    const scope=Array.isArray(req.body.tool_permissions)?mission.constraints.tool_permissions:[];
+    const fileCheck=sandboxFileCheckPlan(mission.objective,scope);
+    const check=fileCheck??capabilityCheckPlan(mission.objective,scope);
+    if(fileCheck)mission.constraints.tool_approval_mode='manual';
     if(check){
      try{validatePlan(check,mission);}catch{return res.status(400).json({code:'INVALID_PLAN'});}
      mission.constraints.plan=check;
      mission.constraints.tool_permissions=check[0].tool_permissions;
     }
    }catch(error){
+    if(error instanceof Error&&error.message==='ISOLATED_SANDBOX_NOT_CONFIGURED')return res.status(409).json({
+     code:error.message,error:'Add E2B_API_KEY to the Microfixd service on Render and deploy it. No file check was queued.'
+    });
+    if(error instanceof Error&&error.message==='SANDBOX_SCOPE_REQUIRED')return res.status(400).json({
+     code:error.message,error:'Use Run sandbox file check in Mission Control to request only run_isolated_code.'
+    });
     if(error instanceof Error&&error.message==='CAPABILITY_SCOPE_REQUIRED')return res.status(400).json({
      code:'CAPABILITY_SCOPE_REQUIRED',error:'Open Mission Control and tap Run capability check to authorize only list_system_capabilities.'
     });
