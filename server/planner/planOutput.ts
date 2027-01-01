@@ -22,3 +22,24 @@ export function planningErrorDetails(error:unknown):{code:string;reasons:string[
  const reasons=Array.isArray(assessment?.reasons)?assessment.reasons.filter((reason):reason is string=>typeof reason==='string'&&/^[A-Z][A-Z0-9_]{1,79}$/.test(reason)).slice(0,8):[];
  return {code,reasons};
 }
+
+
+/** Only a complete single-action command can select an explicit plan.
+ * Text never grants authority. Other objectives still need the portfolio planner. */
+export function capabilityCheckPlan(objective:string, permissions:unknown) {
+ const command=objective.trim().replace(/\s+/g,' ').toLowerCase();
+ if(!/^(run|execute) (the )?(authorized )?list_system_capabilities( tool)?\.?$/.test(command)
+    && command!=='execute the authorized list_system_capabilities tool. return its actual results, mission id, tool execution id, and persisted verification evidence. do not simulate execution.')return null;
+ const name='list_system_capabilities';
+ if(!Array.isArray(permissions)||!permissions.includes(name))throw new Error('CAPABILITY_SCOPE_REQUIRED');
+ return [{
+  agent_id:null,tool_permissions:[name],input_context:{objective},
+  expected_output_schema:{
+   type:'object',required:['result'],additionalProperties:false,
+   properties:{result:{type:'object',required:['tools'],properties:{
+    tools:{type:'array',minItems:1,items:{type:'object',required:['name'],properties:{name:{type:'string',minLength:1}}}}
+   }}}
+  },
+  subtasks:[{agent_id:null,tool_request:{name,arguments:{}},input:{objective}}]
+ }];
+}

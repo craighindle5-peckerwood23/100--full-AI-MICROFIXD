@@ -37,6 +37,9 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   const [completionReview,setCompletionReview]=useState<{status:string;reason:string}|null>(null);
   const [reconciliation,setReconciliation]=useState('');
   const [submitting,setSubmitting]=useState(false);
+  const [checkKey,setCheckKey]=useState<string|null>(null);
+  const [checkEvidence,setCheckEvidence]=useState<Artifact|null>(null);
+  const [checkError,setCheckError]=useState('');
   const [submissionKey,setSubmissionKey]=useState<string|null>(null);
   const mapMission=(m:DurableMission):Mission=>({id:m.mission_id,codeName:m.mission_id,title:m.objective.slice(0,80),objective:m.objective,status:m.status==='succeeded'?'completed':m.status==='waiting'?'paused':m.status as Mission['status'],progress:m.status==='succeeded'?100:0,priority:'HIGH',assignedSquad:[],nodes:[],logs:[`Persisted state: ${m.status}`],createdAt:m.created_at});
   useEffect(()=>{
@@ -46,7 +49,11 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
       if(stopped)return;
       const mapped=result.missions.map(mapMission);
       if(selectedMissionId){const detail=await api<{mission:DurableMission;tasks:Task[];artifacts:Artifact[];approvals:any[];tool_runs:any[];messages:any[];budget:{reserved_tokens:number}|null}>('GET',`/planner/missions/${selectedMissionId}`);
-       if(!stopped){setReservedTokens(detail.budget?.reserved_tokens??0);setApprovals(detail.approvals);setToolRuns(detail.tool_runs);const reviews=detail.messages.filter(m=>m.content?.kind==='completion_review');setCompletionReview(reviews.at(-1)?.content?.review??null);const stop=detail.messages.filter(m=>m.content?.kind==='planning_error').at(-1)?.content;setPlanningStop(stop&&typeof stop.code==='string'?{missionId:selectedMissionId,code:stop.code,reasons:Array.isArray(stop.reasons)?stop.reasons.filter((v:unknown)=>typeof v==='string'):[]}:null);}
+       if(!stopped){setReservedTokens(detail.budget?.reserved_tokens??0);setApprovals(detail.approvals);setToolRuns(detail.tool_runs);
+        setCheckEvidence(detail.artifacts.find(a=>a.mission_id===selectedMissionId&&a.subtask_id&&
+          a.evidence.tool==='list_system_capabilities'&&typeof a.evidence.request_hash==='string'&&
+          detail.tool_runs.some(run=>run.status==='succeeded'&&run.subtask_id===a.subtask_id&&run.request_hash===a.evidence.request_hash))??null);
+        const reviews=detail.messages.filter(m=>m.content?.kind==='completion_review');setCompletionReview(reviews.at(-1)?.content?.review??null);const stop=detail.messages.filter(m=>m.content?.kind==='planning_error').at(-1)?.content;setPlanningStop(stop&&typeof stop.code==='string'?{missionId:selectedMissionId,code:stop.code,reasons:Array.isArray(stop.reasons)?stop.reasons.filter((v:unknown)=>typeof v==='string'):[]}:null);}
        const current=mapped.find(m=>m.id===selectedMissionId);
        if(current){current.nodes=detail.tasks.map(t=>({id:t.task_id,label:String(t.input_context.objective??'Task'),type:'task',status:t.status==='succeeded'?'completed':t.status==='running'?'running':'pending',assignedAgent:t.agent_id??'Planner'}));
         current.progress=detail.tasks.length?Math.min(detail.mission.status==='succeeded'?100:99,Math.round(detail.tasks.filter(t=>t.status==='succeeded').length/detail.tasks.length*100)):0;
@@ -58,12 +65,26 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   const currentMission=missions.find(m=>m.id===selectedMissionId)??missions[0]??{id:'',codeName:'',title:'No submitted missions',objective:'Submit a mission to begin durable execution.',status:'queued',progress:0,priority:'HIGH',assignedSquad:[],nodes:[],logs:[],createdAt:''} as Mission;
   const decide=async(a:any,decision:string)=>{try{await api('POST',`/planner/missions/${selectedMissionId}/approvals/${a.subtask_id}/decide`,{request_hash:a.request_hash,decision});setApprovals(prev=>prev.filter(p=>p.request_hash!==a.request_hash));setError('');}catch(e){setError(String(e));}};
   const reconcile=async(run:any)=>{try{const result=JSON.parse(reconciliation);await api('POST',`/planner/missions/${selectedMissionId}/reconcile/${run.subtask_id}`,{request_hash:run.request_hash,result});setReconciliation('');setError('');}catch(e){setError(String(e));}};
+  const runCapabilityCheck=async()=>{
+    if(submitting)return;
+    const key=checkKey??crypto.randomUUID();
+    setCheckKey(key);setSubmitting(true);setCheckError('');
+    try{
+      const m=await api<DurableMission>('POST','/planner/missions',{
+        objective:'Run list_system_capabilities',tool_permissions:['list_system_capabilities']
+      },{'Idempotency-Key':key});
+      setCheckKey(null);
+      setMissions(prev=>[mapMission(m),...prev.filter(v=>v.id!==m.mission_id)]);
+      setSelectedMissionId(m.mission_id);
+    }catch(e){setCheckError(e instanceof Error?e.message:'Capability check submission failed');}
+    finally{setSubmitting(false);}
+  };
   const handleCreateMission=async(e:React.FormEvent)=>{e.preventDefault();if(submitting||!newObjective.trim())return;setSubmitting(true);
    const key=submissionKey??crypto.randomUUID();setSubmissionKey(key);
    try{const m=await api<DurableMission>('POST','/planner/missions',{objective:newObjective,max_tokens:tokenBudget,tool_permissions:allowedTools,browser_origins:browserOrigins.split(',').map(v=>v.trim()).filter(Boolean)},{'Idempotency-Key':key});setMissions(prev=>[mapMission(m),...prev.filter(v=>v.id!==m.mission_id)]);setSelectedMissionId(m.mission_id);setShowNewModal(false);setNewObjective('');setNewTitle('');setSubmissionKey(null);setError('');}catch(e){setError(e instanceof Error?e.message:'Submission failed');}finally{setSubmitting(false);}};
 
   return (
-    <div className="h-full flex flex-col gap-4 font-mono text-cyan-400">
+    <div className="h-full flex flex-col gap-4 font-mono text-cyan-400 overflow-y-auto">
       {error && <p role="alert" className="text-red-400 text-xs">{error}</p>}
       {approvals.filter(a=>a.status==='pending').map(a=><div key={a.request_hash} className="border border-yellow-500/40 rounded p-3 text-xs">
         <p>Human approval required for the exact action below. Expires: {a.expires_at}</p><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(a.request,null,2)}</pre>
@@ -76,6 +97,10 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         <button className="px-3 py-2" onClick={()=>void reconcile(run)}>Submit verified result and resume</button>
       </div>)}
       {completionReview&&<div role="status" className="border border-cyan-500/40 rounded p-3 text-xs"><strong>Objective assessment: {completionReview.status}</strong><p>{completionReview.reason}</p></div>}
+      {currentMission.status==='failed'&&planningStop?.missionId===currentMission.id&&<div role="alert" className="text-xs text-yellow-300">
+        Planning failed ({planningStop.code}). {planningStop.code==='INVALID_PLAN_PORTFOLIO'&&'The planner returned an invalid set of options.'}
+        {!currentMission.nodes.length&&' No tasks started.'}
+      </div>}
       {currentMission.status==='paused'&&planningStop?.missionId===currentMission.id&&<div role="alert" className="border border-yellow-500/40 rounded p-3 text-xs text-yellow-300"><strong>Planning paused: {planningStop.code}</strong>{planningStop.reasons.length>0&&<p>{planningStop.reasons.join(', ')}</p>}<p>Review the blocker before retrying. Increasing the mission budget does not change provider quotas.</p></div>}
       <p className="text-xs">Mission tokens charged or reserved: {reservedTokens}</p>
       {currentMission.status==='paused'&&<div className="flex gap-2 text-xs"><input aria-label="Mission token budget" type="number" min={1} max={100000} value={tokenBudget} onChange={e=>setTokenBudget(Number(e.target.value))} className="bg-black border p-2"/><button onClick={()=>void api('POST',`/planner/missions/${selectedMissionId}/resume`,{max_tokens:tokenBudget}).then(()=>setError('')).catch(e=>setError(String(e)))}>Retry paused mission</button></div>}
@@ -88,7 +113,11 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
             DURABLE REASONING
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={submitting||!catalog.some(t=>t.name==='list_system_capabilities')}
+            onClick={runCapabilityCheck} className="rounded-lg border border-cyan-400 p-2 text-xs text-white disabled:opacity-50">
+            Run capability check <span className="text-cyan-300">(read-only)</span>
+          </button>
           <button
             onClick={() => setShowNewModal(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-xs text-white transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)]"
@@ -98,8 +127,18 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         </div>
       </div>
 
+      {checkError&&<p role="alert" className="text-red-400 text-xs">{checkError}</p>}
+      {checkEvidence&&checkEvidence.mission_id===selectedMissionId&&(
+        <details className="shrink-0 rounded border border-cyan-500/40 p-2 text-xs break-all">
+          <summary className="cursor-pointer text-white">Capability check results and evidence</summary>
+          <p>Mission ID {checkEvidence.mission_id}</p>
+          <p>Tool run (subtask ID) {checkEvidence.subtask_id}</p>
+          <p>Artifact ID {checkEvidence.artifact_id}</p>
+          <pre className="max-h-52 overflow-auto whitespace-pre-wrap">{JSON.stringify({evidence:checkEvidence.evidence,output:checkEvidence.content},null,2)}</pre>
+        </details>
+      )}
       {/* Main Grid: Mission List (Left) & Mission DAG / Logs (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0 overflow-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-[22rem] overflow-hidden">
         {/* Left Column: Mission Directory */}
         <div className="lg:col-span-4 flex flex-col gap-2 overflow-y-auto pr-1">
           <div className="text-[11px] uppercase tracking-widest text-cyan-500/60 mb-1 flex items-center justify-between">
@@ -154,7 +193,7 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         </div>
 
         {/* Right Column: Active Mission DAG & Interactive Graph */}
-        <div className="lg:col-span-8 flex flex-col gap-4 overflow-y-auto pr-1">
+        <div className="lg:col-span-8 flex flex-col gap-4 overflow-y-auto pr-1 [&>div]:shrink-0">
           {/* Mission Details Header */}
           <div className="border border-cyan-500/30 rounded-2xl bg-black/60 p-4 relative overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-2">

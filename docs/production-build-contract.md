@@ -21,3 +21,9 @@ The evolution organ may generate candidate proposals. Provider failure must be r
 ## Safe shortcuts
 
 Use deterministic evaluation and assembly, bounded context, reusable fixtures, one build command, and batched independent work. Do not skip security checks, provenance, durable state, failure recovery, or tests to gain speed. Limit work to the selected subject while preserving existing behavior.
+
+## One read-only execution check
+
+In Mission Control, select **Run capability check (read-only)** once. This submits one new mission scoped to `list_system_capabilities` with a validated explicit plan. It needs no generated plan. An empty scope on the direct command is rejected before submission. Other objectives keep the ordinary planner and permission checks.
+
+Wait for completion and expand **Capability check results and evidence**. Compare the mission ID, tool run (subtask ID), artifact ID, request hash, and returned catalog. The panel matches a successful run to the stored artifact. A failed planning attempt with zero tasks is not proof of tool execution. A successful catalog read proves only that read, not the availability of every tool in the catalog.

@@ -100,3 +100,15 @@ test('planning diagnostics retain safe oversight reason codes without raw provid
  assert.deepEqual(planningErrorDetails(new MetacognitiveIntervention({verdict:'escalate',reasons:['PLANNING_EVIDENCE_INSUFFICIENT'],correction:'private model text'})),{code:'METACOGNITIVE_ESCALATE',reasons:['PLANNING_EVIDENCE_INSUFFICIENT']});
  assert.deepEqual(planningErrorDetails(new Error('private provider key')), {code:'PLANNING_FAILED',reasons:[]});
 });
+
+test('the read-only capability plan validates against the real catalog and rejects revoked scope',async()=>{
+ const {capabilityCheckPlan}=await import('../server/planner/planOutput');
+ const {systemCapabilities,READ_TOOLS}=await import('../server/planner/governedTools');
+ const {validatePlan}=await import('../server/planner/supabaseRuntime');
+ const name='list_system_capabilities';
+ const plan=capabilityCheckPlan('Run list_system_capabilities',[name])!;
+ assert.ok(READ_TOOLS.has(name));
+ const [task]=validatePlan(plan,{constraints:{tool_permissions:[name]}} as any);
+ assert.equal(validateSchema({result:JSON.parse(JSON.stringify(systemCapabilities()))},task.expected_output_schema),true);
+ assert.throws(()=>validatePlan(plan,{constraints:{tool_permissions:[]}} as any),/INVALID_PLAN/);
+});
