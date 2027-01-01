@@ -1,4 +1,4 @@
-import Groq from "groq-sdk";
+import type Groq from "groq-sdk";
 import { broadcast } from "../events";
 
 export interface GroqDebugLog {
@@ -20,6 +20,20 @@ export interface GroqDebugLog {
 
 const MAX_DEBUG_LOGS = 100;
 const debugLogs: GroqDebugLog[] = [];
+// Provider-reported hard ceilings are scoped to the authenticated client and model.
+// Expire observations so an account upgrade or provider change can be discovered.
+const outputCeilings = new WeakMap<Groq, Map<string, {limit:number;expiresAt:number}>>();
+const OUTPUT_CEILING_TTL_MS = 10 * 60 * 1000;
+function learnedOutputCeiling(client:Groq,model:string):number|undefined {
+  const entry=outputCeilings.get(client)?.get(model);
+  return entry && entry.expiresAt>Date.now() ? entry.limit : undefined;
+}
+function rememberOutputCeiling(client:Groq,model:string,limit:number) {
+  if(!Number.isSafeInteger(limit)||limit<1)return;
+  let ceilings=outputCeilings.get(client);
+  if(!ceilings){ceilings=new Map();outputCeilings.set(client,ceilings);}
+  ceilings.set(model,{limit:Math.max(1,Math.floor(limit*0.9)),expiresAt:Date.now()+OUTPUT_CEILING_TTL_MS});
+}
 
 // Verified models ordered by speed and availability
 export const VERIFIED_GROQ_MODELS = [
@@ -47,7 +61,7 @@ export interface GroqRetryOptions {
   maxDelayMs?: number;
   fallbackModels?: string[];
   initialMaxTokens?: number;
-  beforeAttempt?: () => Promise<void>;
+  beforeAttempt?: (request:{model:string;maxTokens:number}) => Promise<void>;
   onAttemptFailure?: (error:unknown) => Promise<void>;
 }
 
@@ -80,7 +94,9 @@ export async function executeGroqWithRetry(
   const fallbackModels = options.fallbackModels ?? VERIFIED_GROQ_MODELS;
   
   let currentModel = requestParams.model || fallbackModels[0];
-  let currentMaxTokens = Math.max(1, Math.min(Number(requestParams.max_tokens) || 512, 16384));
+  const requestedMaxTokens = Math.max(1, Math.min(Number(requestParams.max_tokens) || 512, 16384));
+  let currentMaxTokens = requestedMaxTokens;
+  let previousModel:string|undefined;
   
   const startTime = Date.now();
   let lastError: any = null;
@@ -92,11 +108,13 @@ export async function executeGroqWithRetry(
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     attemptsMade=attempt;attemptedModels.add(currentModel);
+    if(previousModel!==currentModel){currentMaxTokens=requestedMaxTokens;previousModel=currentModel;}
+    currentMaxTokens=Math.min(currentMaxTokens,learnedOutputCeiling(groq,currentModel)??currentMaxTokens);
     const attemptStart = Date.now();
     // Reserve each dispatch before entering the provider error handler.
     // Budget/lease failures must stop execution, never become provider retries.
     options.signal?.throwIfAborted();
-    await options.beforeAttempt?.();
+    await options.beforeAttempt?.({model:currentModel,maxTokens:currentMaxTokens});
     try {
       const completion = await groq.chat.completions.create({
         ...requestParams,
@@ -192,6 +210,7 @@ export async function executeGroqWithRetry(
       if (statusCode === 429 || errorMsg.includes("Limit") || errorMsg.includes("OTPM")) {
         const reportedLimit = outputLimit
           ? Number(errorMsg.match(/Limit\s+(\d+)/i)?.[1]) : NaN;
+        if(outputLimit && /request too large/i.test(errorMsg))rememberOutputCeiling(groq,currentModel,reportedLimit);
         const reportedUsed = outputLimit
           ? Number(errorMsg.match(/Used\s+(\d+)/i)?.[1]) : NaN;
         const available = Number.isFinite(reportedLimit) && Number.isFinite(reportedUsed)

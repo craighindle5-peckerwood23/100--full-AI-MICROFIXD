@@ -92,3 +92,11 @@ test('ambiguous provider failure retains its reservation and a budget stop preve
  await assert.rejects(()=>call([{role:'user',content:'fixture'}],100,0),/TOKEN_BUDGET_EXHAUSTED/);
  assert.equal(dispatches,1);assert.equal(settlements,0);
 });
+
+
+test('planning diagnostics retain safe oversight reason codes without raw provider errors',async()=>{
+ const {planningErrorDetails}=await import('../server/planner/planOutput');
+ const {MetacognitiveIntervention}=await import('../server/metacognition/supervisor');
+ assert.deepEqual(planningErrorDetails(new MetacognitiveIntervention({verdict:'escalate',reasons:['PLANNING_EVIDENCE_INSUFFICIENT'],correction:'private model text'})),{code:'METACOGNITIVE_ESCALATE',reasons:['PLANNING_EVIDENCE_INSUFFICIENT']});
+ assert.deepEqual(planningErrorDetails(new Error('private provider key')), {code:'PLANNING_FAILED',reasons:[]});
+});

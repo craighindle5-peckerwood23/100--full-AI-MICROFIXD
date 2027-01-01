@@ -33,6 +33,7 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
   const [reservedTokens,setReservedTokens]=useState(0);
   const [approvals,setApprovals]=useState<any[]>([]);
   const [toolRuns,setToolRuns]=useState<any[]>([]);
+  const [planningStop,setPlanningStop]=useState<{missionId:string;code:string;reasons:string[]}|null>(null);
   const [completionReview,setCompletionReview]=useState<{status:string;reason:string}|null>(null);
   const [reconciliation,setReconciliation]=useState('');
   const [submitting,setSubmitting]=useState(false);
@@ -45,7 +46,7 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
       if(stopped)return;
       const mapped=result.missions.map(mapMission);
       if(selectedMissionId){const detail=await api<{mission:DurableMission;tasks:Task[];artifacts:Artifact[];approvals:any[];tool_runs:any[];messages:any[];budget:{reserved_tokens:number}|null}>('GET',`/planner/missions/${selectedMissionId}`);
-       if(!stopped){setReservedTokens(detail.budget?.reserved_tokens??0);setApprovals(detail.approvals);setToolRuns(detail.tool_runs);const reviews=detail.messages.filter(m=>m.content?.kind==='completion_review');setCompletionReview(reviews.at(-1)?.content?.review??null);}
+       if(!stopped){setReservedTokens(detail.budget?.reserved_tokens??0);setApprovals(detail.approvals);setToolRuns(detail.tool_runs);const reviews=detail.messages.filter(m=>m.content?.kind==='completion_review');setCompletionReview(reviews.at(-1)?.content?.review??null);const stop=detail.messages.filter(m=>m.content?.kind==='planning_error').at(-1)?.content;setPlanningStop(stop&&typeof stop.code==='string'?{missionId:selectedMissionId,code:stop.code,reasons:Array.isArray(stop.reasons)?stop.reasons.filter((v:unknown)=>typeof v==='string'):[]}:null);}
        const current=mapped.find(m=>m.id===selectedMissionId);
        if(current){current.nodes=detail.tasks.map(t=>({id:t.task_id,label:String(t.input_context.objective??'Task'),type:'task',status:t.status==='succeeded'?'completed':t.status==='running'?'running':'pending',assignedAgent:t.agent_id??'Planner'}));
         current.progress=detail.tasks.length?Math.min(detail.mission.status==='succeeded'?100:99,Math.round(detail.tasks.filter(t=>t.status==='succeeded').length/detail.tasks.length*100)):0;
@@ -75,6 +76,7 @@ export default function MissionControlRoom({ initialMissionId = '' }: { initialM
         <button className="px-3 py-2" onClick={()=>void reconcile(run)}>Submit verified result and resume</button>
       </div>)}
       {completionReview&&<div role="status" className="border border-cyan-500/40 rounded p-3 text-xs"><strong>Objective assessment: {completionReview.status}</strong><p>{completionReview.reason}</p></div>}
+      {currentMission.status==='paused'&&planningStop?.missionId===currentMission.id&&<div role="alert" className="border border-yellow-500/40 rounded p-3 text-xs text-yellow-300"><strong>Planning paused: {planningStop.code}</strong>{planningStop.reasons.length>0&&<p>{planningStop.reasons.join(', ')}</p>}<p>Review the blocker before retrying. Increasing the mission budget does not change provider quotas.</p></div>}
       <p className="text-xs">Mission tokens charged or reserved: {reservedTokens}</p>
       {currentMission.status==='paused'&&<div className="flex gap-2 text-xs"><input aria-label="Mission token budget" type="number" min={1} max={100000} value={tokenBudget} onChange={e=>setTokenBudget(Number(e.target.value))} className="bg-black border p-2"/><button onClick={()=>void api('POST',`/planner/missions/${selectedMissionId}/resume`,{max_tokens:tokenBudget}).then(()=>setError('')).catch(e=>setError(String(e)))}>Retry paused mission</button></div>}
       {/* Top Banner Controls */}

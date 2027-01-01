@@ -14,3 +14,11 @@ export function planningErrorCode(error:unknown):string {
  const candidate=String((error as {code?:unknown})?.code??(error instanceof Error?error.message:''));
  return /^[A-Z][A-Z0-9_]{1,79}$/.test(candidate)?candidate:'PLANNING_FAILED';
 }
+
+/** Durable, bounded stop diagnostics; never persist raw provider error strings. */
+export function planningErrorDetails(error:unknown):{code:string;reasons:string[]} {
+ const code=planningErrorCode(error);
+ const assessment=(error as {assessment?:{reasons?:unknown}}|null)?.assessment;
+ const reasons=Array.isArray(assessment?.reasons)?assessment.reasons.filter((reason):reason is string=>typeof reason==='string'&&/^[A-Z][A-Z0-9_]{1,79}$/.test(reason)).slice(0,8):[];
+ return {code,reasons};
+}

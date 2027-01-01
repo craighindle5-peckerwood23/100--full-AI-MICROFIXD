@@ -42,3 +42,22 @@ test('default output budget fits the observed free tier minute limit',async()=>{
  let requested=0;const client={chat:{completions:{create:async(p:any)=>{requested=p.max_tokens;return success;}}}};
  await executeGroqWithRetry(client as any,{messages:[]});assert.equal(requested,512);
 });
+
+
+test('a hard output ceiling is reused for the same client and model, with actual dispatch reservations',async()=>{
+ const seen:number[]=[];const reserved:number[]=[];
+ const client={chat:{completions:{create:async(p:any)=>{seen.push(p.max_tokens);if(p.max_tokens>1000)throw Object.assign(new Error('Request too large on output tokens per minute (OTPM): Limit 1000, Requested '+p.max_tokens),{status:429});return success;}}}};
+ const options={baseDelayMs:0,beforeAttempt:async(request:{maxTokens:number})=>{reserved.push(request.maxTokens);}};
+ await executeGroqWithRetry(client as any,{model:'low-quota',messages:[],max_tokens:1400},options);
+ await executeGroqWithRetry(client as any,{model:'low-quota',messages:[],max_tokens:2200},options);
+ assert.deepEqual(seen,[1400,900,900]);assert.deepEqual(reserved,seen);
+});
+test('learned output ceilings never leak between models or authenticated clients',async()=>{
+ const seen:any[]=[];
+ const makeClient=(limited:boolean)=>({chat:{completions:{create:async(p:any)=>{seen.push([limited,p.model,p.max_tokens]);if(limited&&p.model==='low'&&p.max_tokens>1000)throw Object.assign(new Error('Request too large on output tokens per minute (OTPM): Limit 1000, Requested '+p.max_tokens),{status:429});return success;}}}});
+ const a=makeClient(true),b=makeClient(false);
+ await executeGroqWithRetry(a as any,{model:'low',messages:[],max_tokens:1400});
+ await executeGroqWithRetry(a as any,{model:'high',messages:[],max_tokens:1400});
+ await executeGroqWithRetry(b as any,{model:'low',messages:[],max_tokens:1400});
+ assert.deepEqual(seen,[[true,'low',1400],[true,'low',900],[true,'high',1400],[false,'low',1400]]);
+});
