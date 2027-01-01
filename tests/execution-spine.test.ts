@@ -266,3 +266,35 @@ test('resume rejects changed requests and replay of a step with existing evidenc
  assert.equal(await verifyResume(db,m,[t],[],[]),false);
  assert.equal(await verifyResume(db,m,[t],[s],[{subtask_id:'s'} as any]),false);
 });
+
+test('capability check requires scope, executes once, and links the persisted output to the run',async()=>{
+ const {capabilityCheckPlan}=await import('../server/planner/planOutput');
+ const {validateSchema}=await import('../server/planner/schema');
+ const objective='Execute the authorized list_system_capabilities tool. Return its actual results, mission ID, tool execution ID, and persisted verification evidence. Do not simulate execution.';
+ const name='list_system_capabilities';
+ for(const scope of [undefined,[],['other'],name])assert.throws(()=>capabilityCheckPlan(objective,scope),/CAPABILITY_SCOPE_REQUIRED/);
+ for(const text of ['Do not run list_system_capabilities','Explain list_system_capabilities','Run list_system_capabilities and write a file','Run another_tool'])
+  assert.equal(capabilityCheckPlan(text,[name]),null);
+ const check=capabilityCheckPlan(objective,[name,'other'])!;
+ assert.deepEqual(check[0].tool_permissions,[name]);
+ assert.deepEqual(check[0].subtasks,[{agent_id:null,tool_request:{name,arguments:{}},input:{objective}}]);
+ assert.deepEqual(capabilityCheckPlan('Run list_system_capabilities',[name])![0].subtasks[0].tool_request,{name,arguments:{}});
+ const f=fixture();let calls=0;
+ f.mission.objective=objective;
+ f.mission.constraints={tool_permissions:[name],plan:check,completion_policy:'objective-v1'};
+ const planner=new PlannerService({...f.deps,plan:async()=>check,validate:validateSchema,
+  async executeTool(request,ctx){
+   calls++;assert.deepEqual(request,{name,arguments:{}});assert.deepEqual(ctx.tool_permissions,[name]);
+   const raw={tools:[{name}]};
+   return {raw,normalized:{result:raw},evidence:{tool:name,request_hash:'fixture',idempotency_key:ctx.idempotency_key}};
+  },
+  reviewCompletion:async(_m,_tasks,sources)=>({status:'complete',method:'explicit_plan',reason:'Observed catalog',next_tasks:[],evidence_artifact_ids:sources.map(a=>a.artifact_id)})
+ });
+ const result=await planner.planAndExecuteMission(f.mission);
+ assert.equal(result.status,'succeeded');assert.ok(result.result_artifact_id);
+ const source=(await f.repository.getArtifacts(result.mission_id)).find(a=>a.subtask_id)!;
+ assert.deepEqual(source.content,{result:{tools:[{name}]}});
+ assert.equal(source.evidence.idempotency_key,'a:'+source.subtask_id);
+ await planner.planAndExecuteMission(f.mission);assert.equal(calls,1);
+ for(const bad of [{result:{}},{result:{tools:[]}},{result:{tools:[{}]}}])assert.equal(validateSchema(bad,check[0].expected_output_schema),false);
+});
