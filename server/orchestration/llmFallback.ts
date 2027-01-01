@@ -55,7 +55,7 @@ async function completeTextWithFallbackUnchecked(
     try {
       const result = await executeGroqWithRetry(groq, {
         model: groqConfiguration().model, messages, max_tokens: maxTokens, temperature,
-      }, {maxRetries: 3, signal:options?.signal, beforeAttempt: options?.beforeAttempt ? () => options.beforeAttempt!('groq',{messages,maxTokens}) : undefined, onAttemptFailure: options?.onAttemptFailure ? error=>options.onAttemptFailure!('groq',error) : undefined});
+      }, {maxRetries: 3, signal:options?.signal, beforeAttempt: options?.beforeAttempt ? request => options.beforeAttempt!('groq',{messages,maxTokens:request.maxTokens}) : undefined, onAttemptFailure: options?.onAttemptFailure ? error=>options.onAttemptFailure!('groq',error) : undefined});
       return {content: result.content, model: result.modelUsed, provider: 'groq',
         tokensUsed: result.completion.usage?.total_tokens || 0,
         truncated: result.completion.choices[0]?.finish_reason === 'length'};
