@@ -70,3 +70,34 @@ test('live diagnostic case captures session provenance and rejects stale or mism
  session.receivedAt='2000-01-01T00:00:00.000Z';await assert.rejects(()=>createCaseFromOBD(repo,obd,args,'tech'),/LIVE_OBD_SESSION/);
  session.receivedAt=new Date().toISOString();vehicle.vin='WBAWB73519P047241';await assert.rejects(()=>createCaseFromOBD(repo,obd,args,'tech'),/VIN_MISMATCH/);
 });
+
+import {parseGrid,cellValue,demo,csvOf,stage,simulate,serialLambda,changes,linkContext} from '../src/automotive/calibration';
+test('round trip a typed table, preserve the source, recover a simulated interruption',()=>{
+ const base=parseGrid(demo),draft=structuredClone(base);
+ assert.deepEqual(parseGrid(csvOf(base)),base);
+ assert.throws(()=>stage(base,draft));
+ draft.cells[0][0]=cellValue('lambda','1.01');
+ assert.equal(changes(base,draft).length,1);
+ const start=stage(base,draft);
+ const completed=simulate(start,'flash');
+ assert.equal(completed.memory,csvOf(draft));
+ const interrupted=simulate(start,'interrupt');
+ assert.equal(interrupted.memory,null);
+ assert.throws(()=>simulate(interrupted,'flash'));
+ assert.throws(()=>simulate({...start,memory:'altered'},'flash'));
+ for(const b of [interrupted,completed])assert.equal(simulate(b,'restore').memory,csvOf(base));
+ assert.equal(base.cells[0][0],1);
+ assert.equal(linkContext('#project=bogus&revision=3'),null);
+});
+test('reject invalid axes, numeric injection, broken frames and invalid cell formats',()=>{
+ for(const csv of ['binary',demo.replace('1000','2000'),demo.replace('30,','-1,'),demo.replace('1,1','=1,1'),demo.replace('30,','30,,')])
+  assert.throws(()=>parseGrid(csv));
+ for(const v of ['','NaN','1e3','-1','3.5'])assert.throws(()=>cellValue('lambda',v));
+ assert.equal(serialLambda('LAMBDA,1.002,OK\r'),1.002);
+ for(const v of ['LAMBDA,1,WARMUP','LAMBDA,0,OK','14.7','LAMBDA,1,OKjunk'])assert.equal(serialLambda(v),null);
+});
+test('wide-range sensors keep measured ratios separate from command and reject incomplete samples',()=>{
+ const data=sample([{command:'0124',payload:'412480008000'},{command:'0135',payload:'413578008000'},{command:'0144',payload:'41449000'},{command:'0134',payload:'41348000'},{command:'0125',payload:'4125FFFFFFFF'}]);
+ assert.deepEqual(interpretSample(data).readings.map(r=>[r.name,r.value]),[['measuredLambdaS1PID24',1],['measuredLambdaS2PID35',0.9375],['commandedLambda',1.125]]);
+ assert.equal(interpretSample(data).warnings.length,2);
+});

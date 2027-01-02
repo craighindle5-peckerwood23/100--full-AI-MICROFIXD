@@ -1,5 +1,5 @@
 import {z} from 'zod';
-export const OBD_COMMANDS=['0100','0120','0140','0160','0101','0104','0105','0106','0107','010B','010C','010D','010F','0110','0111','0142','03','07','0A','0902'] as const;
+export const OBD_COMMANDS=['0100','0120','0140','0160','0101','0104','0105','0106','0107','010B','010C','010D','010F','0110','0111','0142','0124','0125','0134','0135','0144','03','07','0A','0902'] as const;
 export const obdSessionSchema=z.object({adapter:z.enum(['j2534','elm327_serial','elm327_tcp','elm327_bluetooth_serial']),label:z.string().trim().min(1).max(150)}).strict();
 export const obdSampleSchema=z.object({
  sequence:z.number().int().min(1),observedAt:z.string().datetime(),
