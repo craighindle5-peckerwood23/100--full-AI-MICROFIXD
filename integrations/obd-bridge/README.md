@@ -105,3 +105,13 @@ followed by the trusted registered manufacturer's absolute 04.04 DLL path on Win
 Stop any other tool holding the interface first. This reads supported Mode 09 CALID
 and CVN responses by address only. Missing results are unknown. A CALID is not
 a firmware image, an OEM part-number match, or authorization to program.
+
+## Powerband ECU lab · 2006 Dodge Ram 1500 5.7L
+
+Open /automotive?tool=calibration. Download this version of the bridge for OBD ratios. Run the connector on the machine paired to the adapter. Bluetooth requires a paired SPP serial port, Wi-Fi requires the adapter's documented TCP endpoint and a network route to Microfixd, and USB requires the appropriate driver. These are diagnostic sessions only. Mode 01 reads 24/25 and 34/35 (wide-range channels 1 and 2) and 44 (commanded) only when advertised. These numbers are hexadecimal. Neither sensor availability nor bank assignment is inferred. This polling stream is unsuitable for high-speed tuning.
+
+External wideband input uses a separate Web Serial port in a compatible desktop browser and newline-delimited ASCII LAMBDA,1.000,OK from a controller or translator. Only emit OK when the controller is ready. Loss of valid data blanks the instrument. Capture shows the last 300 accepted updates and exports receipt time and lambda. No analog input or bare probe connection. No emissions or safety control modifications.
+
+From the Powerband technician workspace use Calibration on a matching project. The URL fragment carries its ID and revision. No credentials or VIN are transferred. The editor accepts structured CSV with increasing RPM columns and MAP kPa rows. Use lambda, spark_deg or ve_pct as the top left field. Save your original and draft tables before closing. Export a review and open it in the originating project. The technician must inspect and save it. The summary includes two reported digests and up to eight changed cells. Keep both CSV files for full comparison.
+
+Simulated interruption and recovery affect virtual table memory only. No stock firmware, PCM image, protected keys, compatibility claim or live write path is included. A CAL ID, CVN or CSV is not a recovery image. Confirm hardware identity, existing software part, official supersedence, supported interface, OEM authorization and service recovery procedure before any physical programming outside Microfixd.

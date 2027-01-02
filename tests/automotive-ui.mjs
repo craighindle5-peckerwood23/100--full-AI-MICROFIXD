@@ -39,6 +39,15 @@ try{
  await page.getByText('TORQUELOGIC / verified / REVISION 3',{exact:true}).waitFor();
  assert.equal([...cases.values()][0].state,'verified');assert.deepEqual(errors,[]);
  await page.request.post(base+'/__test/stale');await page.getByText('stale',{exact:true}).waitFor();
+ await page.getByText('Powerband AI · ECU calibration lab',{exact:true}).click();
+ await page.getByLabel('Draft cell value').fill('1.01');
+ await page.getByRole('button',{name:'Apply cell'}).click();
+ await page.getByRole('button',{name:'Flash & recovery'}).click();
+ await page.getByRole('button',{name:'Back up & stage draft'}).click();
+ await page.getByRole('button',{name:'Simulate interruption'}).click();
+ await page.getByRole('button',{name:'Restore virtual backup'}).click();
+ await page.getByText('Virtual backup restored and checked.').waitFor();
+ await page.getByRole('button',{name:'Calibration',exact:true}).click();
  await page.screenshot({path:'/tmp/automotive-desktop.png',fullPage:true});await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/automotive-mobile.png',fullPage:true});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
  console.log('Automotive UI: create, observe, repair, verify; desktop/mobile overflow checks passed. Synthetic adapter, not live hardware.');

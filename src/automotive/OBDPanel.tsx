@@ -1,3 +1,4 @@
+import CalibrationLab from './CalibrationLab';
 import OBDSetup from './OBDSetup';
 import OEMBuildLookup from './OEMBuildLookup';
 import React,{useEffect,useState} from 'react';
@@ -16,6 +17,7 @@ export default function OBDPanel({vehicles,onCase}:{vehicles:Vehicle[];onCase:(c
  const current=sessions.find(s=>s.id===selected)??sessions[0];
  return <section aria-label="Live OBD connection"><p className="eyebrow">LOCAL HARDWARE BRIDGE / READ-ONLY OBD</p><h2>Vehicle connection</h2>
  <p>J2534 Pass-Thru is primary. Secondary adapters use ELM327 over USB/serial, paired Bluetooth SPP, or Wi-Fi/TCP. Start the bridge on the computer connected to your adapter.</p>
+ <CalibrationLab session={error?undefined:current}/>
  <OBDSetup/>
  <p>Launch instructions: <a href="https://github.com/craighindle5-peckerwood23/100--full-AI-MICROFIXD/blob/main/integrations/obd-bridge/README.md" target="_blank" rel="noreferrer">Local adapter setup</a></p>
  {error&&<p role="status">OBD sessions unavailable: {error}</p>}

@@ -8,7 +8,7 @@ import {createGovernedTools} from '../server/planner/governedTools.ts';
 const records=new Map();
 const repo={create:async s=>{records.set(s.id,s);return s;},get:async id=>{const s=records.get(id);if(!s)throw Error('NOT_FOUND');return s;},list:async()=>[...records.values()],save:async(s,previous)=>{assert.equal(records.get(s.id).sequence,previous);records.set(s.id,s);return s;}};
 const requests=[];
-const replies={ATZ:'ELM327 test fixture',ATE0:'OK',ATL0:'OK',ATS0:'OK',ATH0:'OK',ATSP0:'OK',ATCAF1:'OK',ATDPN:'A6','0100':'410008100000','010C':'410C1AF8','0105':'41057B','03':'43010133','07':'4700','0A':'4A00','0902':'490201'+Buffer.from('WBAWB73519P047240').toString('hex').toUpperCase()};
+const replies={ATZ:'ELM327 test fixture',ATE0:'OK',ATL0:'OK',ATS0:'OK',ATH0:'OK',ATSP0:'OK',ATCAF1:'OK',ATDPN:'A6','0100':'410008100001','0120':'412010000000','0124':'412480008000','010C':'410C1AF8','0105':'41057B','03':'43010133','07':'4700','0A':'4A00','0902':'490201'+Buffer.from('WBAWB73519P047240').toString('hex').toUpperCase()};
 const adapter=net.createServer(socket=>{let buffer='';socket.on('data',data=>{buffer+=data.toString();while(buffer.includes('\r')){const split=buffer.indexOf('\r'),command=buffer.slice(0,split);buffer=buffer.slice(split+1);requests.push(command);socket.write((replies[command]??'NO DATA')+'\r>');}});});adapter.listen(0,'127.0.0.1');await new Promise(r=>adapter.once('listening',r));
 const app=express();app.use(express.json());app.use('/api/automotive/obd',(req,res,next)=>{if(req.header('authorization')!=='Bearer SYNTHETIC-TEST-TOKEN')return res.sendStatus(403);req.microfixdTenantId='test-tenant';req.microfixdRole='operator';next();},createOBDRouter(()=>repo));
 const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
@@ -42,6 +42,7 @@ try{
  const result=await tools.executeTool({name:'read_obd_status',arguments:{obd_session_id:session.id}},context);
  assert.equal(result.raw.sessions[0].interpreted.vin,'WBAWB73519P047240');assert.equal(result.raw.sessions[0].interpreted.dtcs[0].code,'P0133');
  assert.equal(result.raw.sessions[0].interpreted.readings.find(r=>r.name==='rpm').value,1726);
+ assert.equal(result.raw.sessions[0].interpreted.readings.find(r=>r.name==='measuredLambdaS1PID24').value,1);
  assert.equal(result.raw.sessions[0].understanding.engineRunning,null); // Bridge closed: cached RPM is not current running proof.
  assert.equal(receipts[0].status,'approved');assert.equal(receipts[0].decided_by,'read-only-policy');assert.equal(finished.length,1);
  const setup=await tools.executeTool({name:'obd_connection_setup',arguments:{}},{...context,subtask_id:'test-setup-subtask',tool_permissions:['obd_connection_setup']});assert.equal(setup.raw.localBridgeRequired,true);assert.equal(setup.raw.capabilities.hardwareCompatibilityVerified,false);assert.equal(finished.length,2);

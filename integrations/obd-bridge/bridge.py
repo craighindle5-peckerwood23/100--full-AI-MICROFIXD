@@ -109,7 +109,7 @@ def scan(adapter, uplink, once=False):
     # Keep every upload fresh: small batches bound the query-to-heartbeat delay.
     initial, errors = collect_batch(adapter,['0902','03','07','0A'])
     uplink.publish(adapter, initial, errors=errors)
-    live = [command for command in ('0101','010C','0105','010D','0104','0106','0107','010B','010F','0110','0111','0142') if int(command[2:],16) in supported]
+    live = [command for command in ('0101','010C','0105','010D','0104','0106','0107','010B','010F','0110','0111','0142','0124','0125','0134','0135','0144') if int(command[2:],16) in supported]
     if not live:
         live = ['0100']  # Heartbeat rechecks a real ECU, never fabricates zeros.
     misses, cycles = 0, 0

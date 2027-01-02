@@ -8,6 +8,14 @@ const metrics:Record<string,{name:string;unit:string;size:number;value:(b:number
  '10':{name:'airflow',unit:'g/s',size:2,value:b=>(b[0]*256+b[1])/100},'11':{name:'throttle',unit:'%',size:1,value:b=>b[0]*100/255},
  '42':{name:'controlModuleVoltage',unit:'V',size:2,value:b=>(b[0]*256+b[1])/1000},
 };
+// SAE Mode 01 wide-range O2 sensors. The first word is the ratio.
+// The second word (voltage/current) is not another lambda value.
+const ratio=(b:number[])=>(b[0]*256+b[1])/32768;
+for(const pid of ['24','25','34','35']){
+ const channel=pid.endsWith('4')?1:2;
+ metrics[pid]={name:'measuredLambdaS'+channel+'PID'+pid,unit:'λ',size:4,value:ratio};
+}
+metrics['44']={name:'commandedLambda',unit:'λ',size:2,value:ratio};
 export function interpretSample(sample:OBDSample){
  const readings:{ecu:string;name:string;value:number;unit:string}[]=[],codes:{ecu:string;kind:string;code:string}[]=[],vins=new Set<string>(),ecus=new Set<string>(),invalid:string[]=[];
  let validResponses=0;const monitors:{ecu:string;mil:boolean;reportedDTCCount:number}[]=[];
@@ -17,7 +25,13 @@ export function interpretSample(sample:OBDSample){
   if(r.command.startsWith('01')){
    const pid=r.command.slice(2),descriptor=metrics[pid];
    if(b[1]!==parseInt(pid,16)||(descriptor&&b.length<2+descriptor.size)||(['00','20','40','60','01'].includes(pid)&&b.length<6)){invalid.push(`${r.command}:${ecu}:truncated_or_wrong_pid`);continue;}
-   if(descriptor)readings.push({ecu,name:descriptor.name,value:Math.round(descriptor.value(b.slice(2))*100)/100,unit:descriptor.unit});
+   if(descriptor){
+    const value=descriptor.value(b.slice(2));
+    if(descriptor.unit==='λ'&&(b.length!==2+descriptor.size||value<=0||value>=65535/32768)){
+     invalid.push(r.command+':'+ecu+':invalid_ratio');continue;
+    }
+    readings.push({ecu,name:descriptor.name,value:Number(value.toFixed(descriptor.unit==='λ'?4:2)),unit:descriptor.unit});
+   }
    if(pid==='01')monitors.push({ecu,mil:Boolean(b[2]&128),reportedDTCCount:b[2]&127});
   }else if(['03','07','0A'].includes(r.command)){
    const bytes=b.slice(1);

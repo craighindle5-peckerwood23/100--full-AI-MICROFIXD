@@ -1,3 +1,22 @@
 .automotive{min-height:100vh;background:#070d16;color:#dce9f3;padding:clamp(18px,4vw,56px);font:16px/1.6 system-ui,sans-serif}.automotive header{display:flex;justify-content:space-between;align-items:start;gap:24px;margin-bottom:32px}.automotive h1{font-size:clamp(28px,4vw,48px);line-height:1.15;max-width:700px;margin:10px 0}.automotive h2{font-size:23px}.automotive h3{font-size:18px}.automotive a{color:#72e4e3}.automotive .eyebrow{color:#72e4e3;letter-spacing:.12em;font-size:12px}.automotive .auto-grid{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:30px}.automotive section,.automotive details{background:#101a28;border:1px solid #25384d;border-radius:14px;padding:22px;margin:16px 0}.automotive article{padding:20px;border:1px solid #31485e;border-radius:10px;margin:16px 0}.automotive label{display:block;margin:12px 0}.automotive input:not([type=checkbox]),.automotive textarea,.automotive select{display:block;width:100%;box-sizing:border-box;background:#070d16;color:#e5f3ff;border:1px solid #3b546f;border-radius:7px;padding:10px;font:inherit}.automotive input[type=checkbox]{margin-right:10px}.automotive button{background:#72e4e3;color:#07121e;border:0;padding:11px 16px;border-radius:7px;font-weight:700;cursor:pointer}.automotive button:disabled{opacity:.5;cursor:wait}.automotive .case-link{display:block;background:#192b3d;color:#dce9f3;text-align:left;width:100%;margin:10px 0}.automotive small{display:block;overflow-wrap:anywhere}.automotive .error{border-left:3px solid #ffb467;padding:12px;background:#34251e;color:#ffcf9c}.automotive summary{cursor:pointer}.automotive :focus-visible{outline:3px solid #f9ca77;outline-offset:3px}@media(max-width:760px){.automotive .auto-grid{grid-template-columns:1fr}.automotive header{display:block}}
 
 .automotive code{overflow-wrap:anywhere;white-space:normal}.automotive .obd-readings{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.automotive .obd-readings p{background:#070d16;padding:12px;border-radius:8px}
+
+.automotive .ecu-lab{background:linear-gradient(125deg,#102232,#091423);border-color:#39778b;min-width:0;padding:clamp(12px,2vw,22px);overflow-wrap:anywhere}
+.ecu-lab summary{color:#9dfaf2;font-weight:700}
+.ecu-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}
+.ecu-row>*{min-width:0;max-width:100%}
+.ecu-row label,.ecu-lambda .ecu-row>div{flex:1 1 180px;margin:0}
+.ecu-badge{font:600 11px monospace;letter-spacing:.06em;color:#f7c980}
+.ecu-lab button[aria-pressed=false]{background:#20364c;color:#dcf5ff}
+.ecu-scroll{overflow:auto;max-height:360px;border:1px solid #2e4b61;border-radius:10px}
+.ecu-scroll table{width:100%;border-collapse:separate;border-spacing:3px;font:14px monospace;font-variant-numeric:tabular-nums}
+.ecu-scroll th{position:sticky;background:#0d1b2e;color:#a8bfd1;padding:8px;white-space:nowrap;text-align:center}
+.ecu-scroll thead th{top:0;z-index:1}
+.ecu-scroll tbody th{left:0}
+.ecu-scroll button{width:100%;min-width:72px}
+.ecu-scroll button[data-edited=true]{box-shadow:inset 0 -4px #ffb650}
+.ecu-lambda svg{width:100%;background:#08111c}
+.ecu-number{color:#7ff9e5;font:600 48px monospace}
+.ecu-lab button:disabled{cursor:not-allowed}
+@media(max-width:600px){.automotive section:has(.ecu-lab){padding:10px}.ecu-lab nav{gap:5px}.ecu-lab nav button{font-size:12px;padding:9px}}

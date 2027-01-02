@@ -114,4 +114,32 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(upload.rows[-1][0]['payload'],'410C1AF8')
 
 
+
+
+class WidebandReadTest(unittest.TestCase):
+    def test_only_advertised_ratio_channels_are_polled(self):
+        class Vehicle:
+            def __init__(self):
+                self.calls = []
+            def open(self):
+                return [dict(command='0100', payload='410000000001')]
+            def query(self, cmd):
+                require_read(cmd)
+                self.calls.append(cmd)
+                if cmd == '0120':
+                    return [dict(command=cmd, payload='412010001001')]
+                if cmd == '0140':
+                    return [dict(command=cmd, payload='414010000000')]
+                return decode_elm_reply(cmd, '41'+cmd[2:]+'80000000>') if cmd in ('0124','0134') else []
+        class Upload:
+            def publish(self, *args, **kwargs):
+                pass
+        adapter = Vehicle()
+        scan(adapter, Upload(), once=True)
+        self.assertEqual(adapter.calls[-3:], ['0124','0134','0144'])
+        self.assertNotIn('0125', adapter.calls)
+        for command in ['04','2E','34','36','37','0124\r04']:
+            with self.assertRaises(ValueError):
+                require_read(command)
+
 if __name__=='__main__':unittest.main()
